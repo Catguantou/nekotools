@@ -15,6 +15,7 @@
  *   5. core/worldkeys.js 的绿灯关键词样例测试
  *   6. 所有 .css 的大括号配对与字符串闭合（跳过注释，字符串内裸换行＝未闭合）
  *   7. manifest.json 是否是合法 JSON 且含必需字段
+ *   8. core/culturefmt.js 的容错解析与作品合并样例测试
  */
 import { readFileSync, readdirSync, statSync, mkdtempSync, copyFileSync, rmSync } from 'node:fs';
 import { join, extname, dirname } from 'node:path';
@@ -24,7 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const failures = [];
-const checked = { syntax: 0, encoding: 0, css: 0, worldfmt: 0, worldkeys: 0 };
+const checked = { syntax: 0, encoding: 0, css: 0, worldfmt: 0, worldkeys: 0, culturefmt: 0 };
 
 function walk(dir) {
     const out = [];
@@ -396,6 +397,82 @@ try {
     failures.push(`[worldkeys] 样例测试无法执行：${e.message}`);
 }
 
+// core/culturefmt.js 样例测试（纯函数，复制成 .mjs 后动态 import）
+// 2026-11-29 加：说「文娱创作容易坏，对不齐格式，或者把之前的删了」。
+// 这里把两个病都钉成样例：容错解析要认得脏输入，合并要一部作品都不丢。
+const culturefmtPath = join(ROOT, 'core', 'culturefmt.js');
+try {
+    const cfTmp = join(tmp, 'culturefmt_test.mjs');
+    copyFileSync(culturefmtPath, cfTmp);
+    const cf = await import(pathToFileURL(cfTmp).href);
+
+    const assertCf = (ok, msg) => {
+        checked.culturefmt++;
+        if (!ok) failures.push(`[culturefmt] ${msg}`);
+    };
+
+    // 1. 干净的 JSON
+    const clean = cf.tolerantParse('{"works":[{"title":"长夜","type":"小说"}]}');
+    assertCf(!!clean && clean.works.length === 1, '干净 JSON 解析失败');
+    assertCf(clean.works[0].status === '创作中', '缺字段没有补默认值');
+
+    // 2. 包在 ```json 代码块里
+    const fenced = cf.tolerantParse('这是本周的档案：\n```json\n{"works":[{"title":"长夜"}]}\n```\n以上。');
+    assertCf(!!fenced && fenced.works.length === 1, '代码块包裹的 JSON 解析失败');
+
+    // 3. 尾逗号
+    const trailing = cf.tolerantParse('{"works":[{"title":"长夜",},],}');
+    assertCf(!!trailing && trailing.works.length === 1, '尾逗号 JSON 解析失败');
+
+    // 4. 前后有废话、没有代码块
+    const noisy = cf.tolerantParse('好的，我来更新：{"works":[{"title":"雾港"}]} 完毕');
+    assertCf(!!noisy && noisy.works[0].title === '雾港', '夹在散文里的 JSON 解析失败');
+
+    // 5. 直接给数组
+    const arr = cf.tolerantParse('[{"title":"独角戏","type":"舞台剧"}]');
+    assertCf(!!arr && arr.works[0].type === '舞台剧', '顶层数组解析失败');
+
+    // 5.5 粘连：两个 JSON 对象首尾粘住（2026-11-29 实际遇到的那种）
+    const glued = '{"works":[{"title":"甲卷","type":"小说"}],"lastMonth":"2018年11月"},{"title":"Extra卷","type":"小说","awards":["奖"]}],"lastMonth":"2019年01月"}';
+    const fixed = cf.tolerantParse(glued);
+    assertCf(!!fixed && fixed.works.length === 2, `粘连 JSON 没救回来：${fixed ? fixed.works.length : 'null'}`);
+    assertCf(!!fixed && fixed.works.some(w => w.title === 'Extra卷'), '粘连 JSON 丢了第二段里的作品');
+    assertCf(!!fixed && fixed.lastMonth === '2019年01月', `粘连 JSON 的 lastMonth 取错了：${fixed && fixed.lastMonth}`);
+
+    // 6. 彻底坏掉必须返回 null，不许抛
+    const broken = cf.tolerantParse('我把作品写成了散文，没有 JSON');
+    assertCf(broken === null, '坏输入应返回 null');
+
+    // 7. 合并：旧的两部，新的只写了其中一部 —— 另一部必须还在
+    const oldState = { works: [
+        { title: '长夜', type: '小说', status: '已完成', quality: '好评', comments: ['好看'], heatScore: 42 },
+        { title: '雾港', type: '漫画', status: '创作中', remarks: '别删' },
+    ] };
+    const newState = { works: [
+        { title: '长夜', type: '小说', status: '创作中' },
+        { title: '独角戏', type: '舞台剧' },
+    ] };
+    const merged = cf.mergeWorks(oldState, newState);
+    const titles = merged.works.map(w => w.title).sort().join(',');
+    assertCf(merged.works.length === 3 && ['独角戏', '雾港', '长夜'].every(x => merged.works.some(w => w.title === x)), `合并后作品不齐：${titles}`);
+    const longNight = merged.works.find(w => w.title === '长夜');
+    assertCf(longNight.status === '创作中', '新写入的状态没有覆盖旧的');
+    assertCf(longNight.quality === '好评', '新写入没写 quality，旧的好评被默认值盖掉了');
+    assertCf(longNight.comments.length === 1 && longNight.comments[0] === '好看', '旧的评论被清空了');
+    assertCf(Number(longNight.heatScore) === 42, '旧的 heatScore 被清空了');
+
+    // 8. 合并顺序反过来（旧的空、新的全）也不能丢东西
+    const fromEmpty = cf.mergeWorks(null, newState);
+    assertCf(fromEmpty.works.length === 2, '从空备份合并时丢作品');
+
+    // 9. fingerprint 稳：同一份状态换个顺序不算变化
+    const a = { works: [{ title: '甲' }, { title: '乙' }] };
+    const b = { works: [{ title: '甲' }, { title: '乙' }] };
+    assertCf(cf.fingerprint(a) === cf.fingerprint(b), 'fingerprint 不稳定');
+} catch (e) {
+    failures.push(`[culturefmt] 样例测试无法执行：${e.message}`);
+}
+
 // manifest
 try {
     const manifest = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8'));
@@ -408,7 +485,7 @@ try {
 
 rmSync(tmp, { recursive: true, force: true });
 
-console.log(`检查文件：${checked.syntax} 个 JS，编码校验 ${checked.encoding} 个（含 CSS ${checked.css} 个），DOM id ${ids.length} 个，worldfmt 样例 ${checked.worldfmt} 条，worldkeys 样例 ${checked.worldkeys} 条`);
+console.log(`检查文件：${checked.syntax} 个 JS，编码校验 ${checked.encoding} 个（含 CSS ${checked.css} 个），DOM id ${ids.length} 个，worldfmt 样例 ${checked.worldfmt} 条，worldkeys 样例 ${checked.worldkeys} 条，culturefmt 样例 ${checked.culturefmt} 条`);
 if (failures.length) {
     console.error(`\n发现 ${failures.length} 个问题：`);
     for (const f of failures) console.error('  ✗ ' + f);

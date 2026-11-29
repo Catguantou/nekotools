@@ -35,7 +35,8 @@ function escapeRegExp(s) {
 const NT_STATUS_MARKER = '[[NT_STATUS]]';
 
 function buildStatusBar(raw) {
-    const parts = String(raw).split(/[|｜]/).map(s => s.trim()).filter(Boolean);
+    // 字段可能以竖线或换行分隔（新版提示词改成一行一个字段，避免竖线漏进正文）
+    const parts = String(raw).split(/[|｜\n]/).map(s => s.trim()).filter(Boolean);
     if (!parts.length) return null;
 
     const bar = document.createElement('div');
@@ -690,19 +691,30 @@ registry.register({
             });
         }
 
-        // 兜底：生成结束 / 收到消息 / 切会话时再补一次状态栏渲染
+        // 兜底：生成结束 / 收到消息 / 切会话时再补状态栏渲染
+        // 刚生成完那一下 DOM 还在收尾（流式尾巴、滚动、格式化），只补一次会扑空。
+        // 但补扫只许碰状态栏：去八股会重写整段正文，跑四遍她那边就一直在闪。
         const ev = ctx.eventTypes || {};
+        const STATUS_BAR_RETRIES = [80, 400, 1200, 2600];
+        const LAST_RETRY = STATUS_BAR_RETRIES[STATUS_BAR_RETRIES.length - 1];
         [ev.MESSAGE_RECEIVED, ev.GENERATION_ENDED, ev.CHAT_CHANGED].forEach(name => {
             if (!name || !ctx.eventSource) return;
-            ctx.eventSource.on(name, () => setTimeout(() => {
-                try {
-                    upgradeStatusBars();
-                    applySlopVisualAll();
-                    stBridge.applyVisualKeep();
-                } catch (e) {
-                    console.warn('[nekotools] 状态栏补渲染失败', e);
+            ctx.eventSource.on(name, () => {
+                for (const delay of STATUS_BAR_RETRIES) {
+                    setTimeout(() => {
+                        if (isStGenerating()) return;
+                        try {
+                            upgradeStatusBars();
+                            if (delay === LAST_RETRY) {
+                                applySlopVisualAll();
+                                stBridge.applyVisualKeep();
+                            }
+                        } catch (e) {
+                            console.warn('[nekotools] 状态栏补渲染失败', e);
+                        }
+                    }, delay);
                 }
-            }, 80));
+            });
         });
 
         // 初次加载：把已渲染好的旧楼层补处理一遍
@@ -711,5 +723,17 @@ registry.register({
             applySlopVisualAll();
             stBridge.applyVisualKeep();
         }, 600);
+
+        // 最后一层网：事件一个都没来的时候（后台标签回过神、流被掐断）也要收住。
+        // 只盯最后三层，生成中一个字都不碰，手机上不心疼也不闪。
+        setInterval(() => {
+            if (isStGenerating()) return;
+            const nodes = document.querySelectorAll('#chat .mes');
+            for (const mes of [...nodes].slice(-3)) {
+                if (!mes || mes.querySelector('.ws-status-bar')) continue;
+                if (!String(mes.textContent || '').includes(NT_STATUS_MARKER)) continue;
+                try { upgradeStatusBars(mes); } catch { /* 这一下没吃到，下一轮再说 */ }
+            }
+        }, 3000);
     }
 });

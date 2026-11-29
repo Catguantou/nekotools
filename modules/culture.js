@@ -1,17 +1,13 @@
 import { stBridge } from '../core/st_bridge.js';
 import { getSlotClock } from '../core/slots.js';
-
-const TITLE = '文娱作品';
-
-function parse(text) {
-    try {
-        const data = JSON.parse(String(text || ''));
-        if (data && Array.isArray(data.works)) return data;
-    } catch (_) {}
-    return null;
-}
-
-const HEAT_LEVELS = ['冷清', '小有名气', '热门', '爆火', '现象级'];
+import {
+    CULTURE_TITLE as TITLE,
+    CULTURE_BACKUP_TITLE as BACKUP_TITLE,
+    HEAT_LEVELS,
+    tolerantParse,
+    normalizeCulture,
+    mergeWorks,
+} from '../core/culturefmt.js';
 
 function settle(state, month) {
     if (!month || state.lastMonth === month) return state;
@@ -42,25 +38,61 @@ function line(label, value) {
     return row;
 }
 
+function findEntry(data, comment) {
+    return Object.values(data?.entries || {}).find(e => e && e.comment === comment);
+}
+
+function note(text, tone) {
+    const el = document.createElement('div');
+    el.className = 'nt-quick-note';
+    el.textContent = text;
+    if (tone) el.dataset.tone = tone;
+    return el;
+}
+
 export async function buildCulturePanel(book) {
     const body = document.createElement('div');
     body.className = 'nt-culture-panel';
+
     const data = await stBridge.loadWorldInfoAsync(book, true);
-    const entry = Object.values(data?.entries || {}).find(e => e && e.comment === TITLE);
-    const text = String(entry?.content || '').trim();
-    const state = parse(text);
+    const rawText = String(findEntry(data, TITLE)?.content || '').trim();
+    const backupRaw = String(findEntry(data, BACKUP_TITLE)?.content || '').trim();
+
+    // 两份都做容错解析：能认出代码块、前后废话、尾逗号，认不出就 null。
+    const parsed = tolerantParse(rawText);
+    const backup = tolerantParse(backupRaw);
+
+    let state = null;
+    let repaired = false;
+
+    if (parsed) {
+        // 关键一步：以备份为底合并。模型这轮少写了哪部作品，旧的那部不会消失。
+        state = backup ? mergeWorks(backup, parsed) : normalizeCulture(parsed);
+    } else if (backup) {
+        // 正文格式坏掉（对不齐格式）：用备份的正规 JSON 把正文修回来。
+        state = backup;
+        repaired = true;
+    }
+
     if (state) {
         const month = String(getSlotClock(book)?.time || '').match(/\d{4}年\d{1,2}月/)?.[0] || '';
         settle(state, month);
-        await stBridge.updateEntry(book, TITLE, JSON.stringify(state), true, [], { position: 0, depth: 0, order: 873 });
+        const out = JSON.stringify(state);
+        if (repaired || out !== rawText) {
+            await stBridge.updateEntry(book, TITLE, out, true, [], { position: 0, depth: 0, order: 873 });
+        }
+        if (out !== backupRaw) {
+            await stBridge.updateEntry(book, BACKUP_TITLE, out, false, [BACKUP_TITLE], { position: 0, depth: 0, order: 874, disable: true });
+        }
     }
 
     if (!state) {
-        const note = document.createElement('div');
-        note.className = 'nt-quick-note';
-        note.textContent = text || '文娱创作未激活。还没有作品；想写小说、画画、演戏、作曲，直接在剧情里开始。';
-        body.appendChild(note);
+        body.appendChild(note(rawText || '文娱创作未激活。还没有作品；想写小说、画画、演戏、作曲，直接在剧情里开始。'));
         return body;
+    }
+
+    if (repaired) {
+        body.appendChild(note('正文格式坏了，已按备份修回来了，之前的作品一部没丢。', 'good'));
     }
 
     const head = document.createElement('div');
