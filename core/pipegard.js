@@ -56,16 +56,25 @@ function bodySpans(text) {
 export function repairStatusTag(text) {
   let s = String(text ?? '');
   if (!s || s.indexOf('<ws_status>') === -1) return s;
-  const re = /<ws_status>([\s\S]*?)(?:<\/ws_status>|$)/i;
-  const m = s.match(re);
-  if (!m) return s;
+  // 只在正文区间里找：COT / isolation / thinking 这类后台块先盖成等长空格，
+  // 找到的位置再回原文替换。模型在思考里演练状态栏格式是常事，
+  // 不遮的话那一段会被当成真状态栏改掉，思考就少一截——那是不可逆的。
+  const start = maskBlocks(s).search(/<ws_status>/i);
+  if (start < 0) return s;
+  // 必须有闭合标签才动手。原来写着 (?:<\/ws_status>|$)，
+  // 那个 $ 在缺闭合时一口气吃到消息末尾，正文和状态栏全被换成一行 [[NT_STATUS]]。
+  const re = /<ws_status>([\s\S]*?)<\/ws_status>/gi;
+  re.lastIndex = start;
+  const m = re.exec(s);
+  if (!m || m.index !== start) return s;
+  const end = start + m[0].length;
   const fields = m[1]
     .replace(/<\/?content>/gi, ' ')
     .split(/[|｜\n]/)
     .map(x => x.trim())
     .filter(Boolean);
   const marker = fields.length ? `\n\n[[NT_STATUS]]${fields.join(' | ')}\n` : '';
-  s = s.replace(re, marker);
+  s = s.slice(0, start) + marker + s.slice(end);
   return s.replace(/\n{3,}/g, '\n\n').trim();
 }
 
