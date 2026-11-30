@@ -398,7 +398,7 @@ try {
 }
 
 // core/culturefmt.js 样例测试（纯函数，复制成 .mjs 后动态 import）
-// 2026-11-29 加：说「文娱创作容易坏，对不齐格式，或者把之前的删了」。
+// 2026-11-29 加：用户说「文娱创作容易坏，对不齐格式，或者把之前的删了」。
 // 这里把两个病都钉成样例：容错解析要认得脏输入，合并要一部作品都不丢。
 const culturefmtPath = join(ROOT, 'core', 'culturefmt.js');
 try {
@@ -432,7 +432,7 @@ try {
     const arr = cf.tolerantParse('[{"title":"独角戏","type":"舞台剧"}]');
     assertCf(!!arr && arr.works[0].type === '舞台剧', '顶层数组解析失败');
 
-    // 5.5 粘连：两个 JSON 对象首尾粘住（2026-11-29 实际遇到的那种）
+    // 5.5 粘连：两个 JSON 对象首尾粘住（2026-11-29 用户实际遇到的那种）
     const glued = '{"works":[{"title":"甲卷","type":"小说"}],"lastMonth":"2018年11月"},{"title":"Extra卷","type":"小说","awards":["奖"]}],"lastMonth":"2019年01月"}';
     const fixed = cf.tolerantParse(glued);
     assertCf(!!fixed && fixed.works.length === 2, `粘连 JSON 没救回来：${fixed ? fixed.works.length : 'null'}`);
