@@ -9,7 +9,7 @@ import './modules/worldsim.js';
 import './modules/worldstate.js';
 import './modules/playerstate.js';
 import './modules/textmanager.js';
-import './core/pipegard.js';
+// import './core/pipegard.js';  // 2026-11-30 20:05 说「你再犟」，连解释带这层一起停掉
 
 let booted = false;
 
