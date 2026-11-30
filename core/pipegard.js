@@ -79,11 +79,29 @@ export function stripBrokenContentTags(text) {
     .replace(/^\s+|\s+$/g, '');
 }
 
+/**
+ * 模型偶尔只写了 `<COT>`、忘了写 `</COT>`。
+ * 病历（2026-11-30 19:56 报的「修状态栏给我 cot 隐藏修没了」）：
+ * 酒馆里「隐藏思维链」那条正则靠 `</COT>` 定位（([\s\S]*)<\/COT>），
+ * 少了闭合标签整条就匹配不上，整块 think 原样摊在正文前面。
+ * 实测她备份里第 12、32 层都是这个形状：`<COT>` 开头、无 `</COT>`、
+ * 整条只有三段（思考 / 正文 / [[NT_STATUS]]），所以补在第一个空行前就是正位置。
+ * 只补缺的，已经有闭合标签的一个字都不碰。
+ */
+export function closeMissingCot(text) {
+    const s = String(text ?? '');
+    if (!/^\s*<COT>/i.test(s)) return s;
+    if (/<\/COT>/i.test(s)) return s;
+    const cut = s.indexOf('\n\n');
+    if (cut <= 0) return s;
+    return s.slice(0, cut) + '\n</COT>' + s.slice(cut);
+}
+
 /** 把正文里的「 | 」还原成空行；表格、日程这类本来就该有竖线的不动 */
 export function fixPipes(text) {
     let s = String(text ?? '');
     if (!s) return s;
-    s = repairStatusTag(stripBrokenContentTags(s));
+    s = repairStatusTag(stripBrokenContentTags(closeMissingCot(s)));
     const spans = bodySpans(s);
     if (!spans.length) return s;
 

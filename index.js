@@ -19,7 +19,7 @@ function boot() {
     if (booted) return;
     booted = true;
 
-    console.log('[nekotools] 正在启动... build 2026-11-30A / v2.0.58');
+    console.log('[nekotools] 正在启动... build 2026-11-30B / v2.0.59');
     settings.load();
 
     for (const mod of registry.list()) {

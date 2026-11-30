@@ -694,24 +694,60 @@ registry.register({
         // 兜底：生成结束 / 收到消息 / 切会话时再补状态栏渲染
         // 刚生成完那一下 DOM 还在收尾（流式尾巴、滚动、格式化），只补一次会扑空。
         // 但补扫只许碰状态栏：去八股会重写整段正文，跑四遍她那边就一直在闪。
+        //
+        // 病历（2026-11-30 19:56 报的「修状态栏给我 cot 隐藏修没了」）：
+        // v2.0.58 把去八股挂在最后一段补扫上，前面又加了一句 isStGenerating() 早退。
+        // 生成刚结束那一瞬间那个判断还会为真（#mes_stop 还没收起来），四段补扫被同一个
+        // return 一起打掉，去八股就一次都没跑过——新楼层的 <COT> 整块露在正文里，
+        // 只有刷新页面（走下面初次加载那条路）才遮上。状态栏漏渲染也是同一句 return 的账。
+        //
+        // 现在拆开：状态栏四段补扫照跑，它只替换文本节点，重跑不闪；
+        // 去八股挂一个待办，等真正不在生成中的那一刻再补，补完才销账。
+        // 待办挂满 20 秒还没等到「不在生成中」，就硬补一次——判断本身坏了也不能一直不遮。
         const ev = ctx.eventTypes || {};
         const STATUS_BAR_RETRIES = [80, 400, 1200, 2600];
         const LAST_RETRY = STATUS_BAR_RETRIES[STATUS_BAR_RETRIES.length - 1];
+        const SLOP_FORCE_AFTER = 20000;
+        let slopPending = true;
+        let slopPendingAt = Date.now();
+
+        const markSlopPending = () => {
+            slopPending = true;
+            slopPendingAt = Date.now();
+        };
+
+        const pumpSlop = () => {
+            if (!slopPending) return false;
+            const forced = Date.now() - slopPendingAt > SLOP_FORCE_AFTER;
+            if (isStGenerating() && !forced) return false;
+            slopPending = false;
+            try {
+                // 流式期间被 ST 重建过的楼层，.mes_text 上的旧长度账会留下，
+                // 新插进来的 <COT> 就正好被这个缓存放过去。最后几层先撕账重扫。
+                [...document.querySelectorAll('#chat .mes')].slice(-3).forEach(mes => {
+                    const t = mes.querySelector?.('.mes_text');
+                    if (t && t.dataset) delete t.dataset.ntSlopLen;
+                });
+                applySlopVisualAll();
+                stBridge.applyVisualKeep();
+            } catch (e) {
+                console.warn('[nekotools] 去八股补渲染失败', e);
+            }
+            return true;
+        };
+
         [ev.MESSAGE_RECEIVED, ev.GENERATION_ENDED, ev.CHAT_CHANGED].forEach(name => {
             if (!name || !ctx.eventSource) return;
             ctx.eventSource.on(name, () => {
+                markSlopPending();
                 for (const delay of STATUS_BAR_RETRIES) {
                     setTimeout(() => {
-                        if (isStGenerating()) return;
                         try {
                             upgradeStatusBars();
-                            if (delay === LAST_RETRY) {
-                                applySlopVisualAll();
-                                stBridge.applyVisualKeep();
-                            }
                         } catch (e) {
                             console.warn('[nekotools] 状态栏补渲染失败', e);
                         }
+                        if (delay === LAST_RETRY) pumpSlop();
                     }, delay);
                 }
             });
@@ -720,13 +756,14 @@ registry.register({
         // 初次加载：把已渲染好的旧楼层补处理一遍
         setTimeout(() => {
             upgradeStatusBars();
-            applySlopVisualAll();
-            stBridge.applyVisualKeep();
+            markSlopPending();
+            pumpSlop();
         }, 600);
 
         // 最后一层网：事件一个都没来的时候（后台标签回过神、流被掐断）也要收住。
         // 只盯最后三层，生成中一个字都不碰，手机上不心疼也不闪。
         setInterval(() => {
+            pumpSlop();
             if (isStGenerating()) return;
             const nodes = document.querySelectorAll('#chat .mes');
             for (const mes of [...nodes].slice(-3)) {
