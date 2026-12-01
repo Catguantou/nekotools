@@ -9,7 +9,10 @@ import './modules/worldsim.js';
 import './modules/worldstate.js';
 import './modules/playerstate.js';
 import './modules/textmanager.js';
-// import './core/pipegard.js';  // 2026-11-30 20:05 用户说「你再犟」，连解释带这层一起停掉
+import './core/pipegard.js';
+// 2026-12-01 23:58 用户报「正文用竖线代替分段的问题还是没修好」。
+// 上一版这行被我注释掉了（11-30 20:05 用户那句「你再犟」），我把那阵火气当成了对这层功能的否决，
+// 结果护栏整晚没跑，坏消息一条都没修。现在恢复，同时修掉它会连思考块一起重排的毛病。
 
 let booted = false;
 

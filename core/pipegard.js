@@ -44,7 +44,15 @@ function bodySpans(text) {
     const masked = maskBlocks(text);
     const cut = masked.search(/\[\[NT_STATUS\]\]|<[A-Za-z_]+[:\s>]/);
     const end = cut === -1 ? text.length : cut;
-    if (end > 0 && text.slice(0, end).trim()) spans.push([0, end]);
+    // 起点要跳过开头那块后台块。
+    // 病历（2026-12-01 23:59）：模型把正文的 <content> 写坏（` | <content> | `）之后，
+    // stripBrokenContentTags 先把标签换成换行，上面那条 has-content 分支就再也命中不了，
+    // 于是掉进这里，算出 [0, 5031]——整块 <COT> 思考都被当成正文，一修就把思考重排了。
+    // 症状还是「竖线没修好」，因为 stripBrokenContentTags 刚插进去的那个换行让 newlines 不再等于 0。
+    let start = 0;
+    const lead = text.match(/^\s*<(?:COT|cot|isolation|THINK|thinking)>[\s\S]*?<\/(?:COT|cot|isolation|THINK|thinking)>\s*/i);
+    if (lead) start = lead[0].length;
+    if (end > start && text.slice(start, end).trim()) spans.push([start, end]);
     return spans;
 }
 
