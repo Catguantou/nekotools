@@ -69,20 +69,28 @@ export function repairStatusTag(text) {
   // 不遮的话那一段会被当成真状态栏改掉，思考就少一截——那是不可逆的。
   const start = maskBlocks(s).search(/<ws_status>/i);
   if (start < 0) return s;
-  // 必须有闭合标签才动手。原来写着 (?:<\/ws_status>|$)，
-  // 那个 $ 在缺闭合时一口气吃到消息末尾，正文和状态栏全被换成一行 [[NT_STATUS]]。
-  const re = /<ws_status>([\s\S]*?)<\/ws_status>/gi;
+  // 闭合标签可以缺，但缺的时候只许吃到【本行末尾】。
+  // 2026-11-30 的病历是 (?:<\/ws_status>|$)：那个 $ 在缺闭合时一口吞到消息结尾，
+  // 整条正文被压成一行 [[NT_STATUS]]。所以这里用 \n 收口，不碰下一行。
+  // 2026-12-02 00:07 用户报的更极端：标签紧贴在句子尾巴上（「…正中央。<ws_status> | 时间:…」），
+  // 前面连换行都没有，也没有闭合标签——旧的正则要求 [\s\S]*? 后面必然跟 <\/ws_status>，于是整段不动。
+  const re = /<ws_status>[ \t|｜]*([^\n]*?)(?:<\/ws_status>[ \t]*|\n|$)/i;
   re.lastIndex = start;
   const m = re.exec(s);
   if (!m || m.index !== start) return s;
   const end = start + m[0].length;
   const fields = m[1]
     .replace(/<\/?content>/gi, ' ')
-    .split(/[|｜\n]/)
+    .split(/[|｜]/)
     .map(x => x.trim())
     .filter(Boolean);
-  const marker = fields.length ? `\n\n[[NT_STATUS]]${fields.join(' | ')}\n` : '';
-  s = s.slice(0, start) + marker + s.slice(end);
+  // 只认真的像状态栏的（至少一个「字段: 值」），免得把正文里随手写的 <ws_status> 也吃掉
+  if (!fields.length || !fields.some(f => /^[^:：]{1,8}[:：]/.test(f))) return s;
+  const marker = `\n\n[[NT_STATUS]]${fields.join(' | ')}\n`;
+  // 前面紧贴正文时补一个空行，不然状态条会粘在句子尾巴上
+  const before = s.slice(0, start);
+  const glue = /\n\s*$/.test(before) ? '' : '\n\n';
+  s = before + glue + marker + s.slice(end);
   return s.replace(/\n{3,}/g, '\n\n').trim();
 }
 
