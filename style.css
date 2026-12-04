@@ -5911,3 +5911,8 @@ body {
     border-bottom-right-radius: 8px;
     background: rgba(111, 140, 255, .05);
 }
+
+/* 2026-12-04 要的：被 /hide 的楼层直接消失，不留「Show more messages」那条展开按钮 */
+#show_more_messages {
+    display: none !important;
+}

@@ -655,12 +655,14 @@ function countAiMessages(chat) {
     )).length;
 }
 
-/** 大总结按酒馆总楼层触发：设 50 就只在 50、100、150… 触发 */
+/** 大总结按「离上次响过的地方满一个上限」触发，迟了也会补上来 */
 export function bigSummaryDue(bookName, layerCount) {
     if (!settings.enableBigSummary) return false;
     const limit = Number(settings.bigSummaryLimit) || 0;
     if (!bookName || limit <= 0 || layerCount <= 0) return false;
-    return layerCount >= limit && layerCount % limit === 0;
+    let lastAt = 0;
+    try { lastAt = Number(getSlotMeta(bookName).bigSummaryTotal) || 0; } catch (_) {}
+    return layerCount - lastAt >= limit;
 }
 
 function rememberBigSummaryAt(bookName, layerCount) {
