@@ -11,12 +11,27 @@ export class StreamGate {
         // 超长未闭合时默认丢弃标签内容（只在日志里留痕）。
         // 以前是把 <tag> 连同正文原样吐回正文，表现就是标签漏出来。
         this.releaseOnOverflow = options.releaseOnOverflow === true;
+        this.skipUntil = null;
     }
 
     feed(chunk) {
         this.buf += chunk;
         let out = '';
         while (true) {
+            if (this.skipUntil) {
+                const closer = this.skipUntil;
+                const idx = this.buf.indexOf(closer);
+                if (idx === -1) {
+                    const keep = Math.min(this.buf.length, closer.length - 1);
+                    out += this.buf.slice(0, this.buf.length - keep);
+                    this.buf = this.buf.slice(this.buf.length - keep);
+                    return out;
+                }
+                out += this.buf.slice(0, idx + closer.length);
+                this.buf = this.buf.slice(idx + closer.length);
+                this.skipUntil = null;
+                continue;
+            }
             if (this.hold) {
                 const closer = '</' + this.hold + '>';
                 const idx = this.buf.indexOf(closer);
@@ -59,6 +74,13 @@ export class StreamGate {
                 const i = this.buf.indexOf('<' + t + '>');
                 if (i !== -1 && (best === -1 || i < best)) { best = i; tag = t; }
             }
+            const cot = /<(COT|cot|THINK|thinking|thought|isolation)>/.exec(this.buf);
+            if (cot && (best === -1 || cot.index < best)) {
+                out += this.buf.slice(0, cot.index + cot[0].length);
+                this.buf = this.buf.slice(cot.index + cot[0].length);
+                this.skipUntil = '</' + cot[1] + '>';
+                continue;
+            }
             if (best === -1) {
                 if (!this.tags.length) {
                     out += this.buf;
@@ -78,6 +100,12 @@ export class StreamGate {
     }
 
     flush() {
+        if (this.skipUntil) {
+            this.skipUntil = null;
+            const rest = this.buf;
+            this.buf = '';
+            return rest;
+        }
         if (this.hold) {
             this.captured[this.hold] = (this.captured[this.hold] || '') + this.buf;
             let out = '';

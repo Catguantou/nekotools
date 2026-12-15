@@ -89,6 +89,13 @@ function buildStatusBar(raw) {
     return bar;
 }
 
+function insideReasoning(prefix) {
+    const s = String(prefix || '');
+    const opens = (s.match(/<(?:COT|cot|THINK|thinking|thought|isolation)\b[^>]*>/g) || []).length;
+    const closes = (s.match(/<\/(?:COT|cot|THINK|thinking|thought|isolation)>/g) || []).length;
+    return opens > closes;
+}
+
 export function upgradeStatusBars(root = document) {
     const textEls = root === document
         ? document.querySelectorAll('#chat .mes_text')
@@ -105,12 +112,24 @@ export function upgradeStatusBars(root = document) {
         }
         const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
         let node;
+        let before = '';
         while ((node = walker.nextNode())) {
-            const idx = node.nodeValue.indexOf(NT_STATUS_MARKER);
-            if (idx === -1) continue;
-            const after = node.nodeValue.slice(idx + NT_STATUS_MARKER.length);
+            const value = node.nodeValue;
+            let from = 0;
+            let idx = -1;
+            // 2026-12-15：模型会把 [[NT_STATUS]] 的格式示例写进 <COT> 思维链里。
+            // 旧逻辑拿第一条当真正的状态栏，从那里把整个文本节点一刀截断，
+            // 后面的思维链和正文就全从界面上消失了。思维链里的标记一律跳过；
+            // 只削掉状态栏那一行，节点后面的内容留着。
+            while ((idx = value.indexOf(NT_STATUS_MARKER, from)) !== -1) {
+                if (!insideReasoning(before + value.slice(0, idx))) break;
+                from = idx + NT_STATUS_MARKER.length;
+            }
+            if (idx === -1) { before += value; continue; }
+            const after = value.slice(idx + NT_STATUS_MARKER.length);
             const line = after.split('\n')[0];
-            node.nodeValue = node.nodeValue.slice(0, idx).replace(/\s+$/, '');
+            const cutEnd = idx + NT_STATUS_MARKER.length + line.length;
+            node.nodeValue = value.slice(0, idx).replace(/\s+$/, '') + value.slice(cutEnd).replace(/^\r?\n/, '');
             const bar = buildStatusBar(line);
             if (bar) {
                 textEl.prepend(bar);
@@ -192,6 +211,9 @@ export function jumpToFloor(index) {
 function stripHiddenFromExport(raw) {
     let text = String(raw || '')
         // 思考链常见容器：details / reasoning / thought / cot
+        .replace(/<cot[\s\S]*?<\/cot>/gi, '')
+        .replace(/<thinking[\s\S]*?<\/thinking>/gi, '')
+        .replace(/<isolation[\s\S]*?<\/isolation>/gi, '')
         .replace(/<details[^>]*>[\s\S]*?<\/details>/gi, '')
         .replace(/<div[^>]*(?:reasoning|thought|chain-of-thought|\bcot\b)[^>]*>[\s\S]*?<\/div>/gi, '')
         .replace(/<p[^>]*(?:reasoning|thought|chain-of-thought|\bcot\b)[^>]*>[\s\S]*?<\/p>/gi, '')
