@@ -6,6 +6,10 @@ export class StreamGate {
         this.holdLen = 0;
         this.captured = {};
         this.maxTagLen = tags.reduce((m, t) => Math.max(m, t.length), 0) + 2;
+        // 模型偶尔会把标签写成 ws_Update 这种大小写混用，标签匹配一律不分大小写；
+        // 捕获时仍用登记的小写标签名做键，后面的模块不用改。
+        this.tagMatchers = tags.map(tag => ({ tag, re: new RegExp('<' + tag + '>', 'i') }));
+        this.closeMatchers = new Map(tags.map(tag => [tag, new RegExp('</' + tag + '>', 'i')]));
         this.customStatus = options.customStatus !== false;
         this.maxHoldLimit = options.maxHoldLimit || 35000;
         // 超长未闭合时默认丢弃标签内容（只在日志里留痕）。
@@ -34,8 +38,9 @@ export class StreamGate {
             }
             if (this.hold) {
                 const closer = '</' + this.hold + '>';
-                const idx = this.buf.indexOf(closer);
-                if (idx === -1) {
+                const closeRe = this.closeMatchers.get(this.hold) || new RegExp('</' + this.hold + '>', 'i');
+                const closed = closeRe.exec(this.buf);
+                if (!closed) {
                     const keep = Math.min(this.buf.length, closer.length - 1);
                     const take = this.buf.slice(0, this.buf.length - keep);
                     this.captured[this.hold] = (this.captured[this.hold] || '') + take;
@@ -57,8 +62,8 @@ export class StreamGate {
                     }
                     return out;
                 }
-                this.captured[this.hold] = (this.captured[this.hold] || '') + this.buf.slice(0, idx);
-                this.buf = this.buf.slice(idx + closer.length);
+                this.captured[this.hold] = (this.captured[this.hold] || '') + this.buf.slice(0, closed.index);
+                this.buf = this.buf.slice(closed.index + closed[0].length);
 
                 if (this.hold === 'ws_status' && this.customStatus) {
                     out += this.renderStatus(this.captured[this.hold]);
@@ -70,9 +75,9 @@ export class StreamGate {
             }
 
             let best = -1, tag = null;
-            for (const t of this.tags) {
-                const i = this.buf.indexOf('<' + t + '>');
-                if (i !== -1 && (best === -1 || i < best)) { best = i; tag = t; }
+            for (const m of this.tagMatchers) {
+                const found = m.re.exec(this.buf);
+                if (found && (best === -1 || found.index < best)) { best = found.index; tag = m.tag; }
             }
             const cot = /<(COT|cot|THINK|thinking|thought|isolation)>/.exec(this.buf);
             if (cot && (best === -1 || cot.index < best)) {
