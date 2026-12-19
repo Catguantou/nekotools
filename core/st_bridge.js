@@ -80,7 +80,7 @@ export const stBridge = {
     _batch: null,
 
     beginBatch(name, book) {
-        this._batch = { name, book, dirty: false };
+        this._batch = { name, book, dirty: false, dirtyTitles: new Set() };
     },
 
     batchBook(name) {
@@ -93,7 +93,27 @@ export const stBridge = {
         if (!b || !b.dirty) return;
         let ok = false;
         try {
-            ok = await this._writeBook(b.name, b.book);
+            // 写盘前重读一次最新的书，只把这一轮动过的那几格搬过去，
+            // 免得把这一轮开始时的旧快照整本盖回去。
+            let target = b.book;
+            const titles = b.dirtyTitles && b.dirtyTitles.size ? [...b.dirtyTitles] : null;
+            if (titles && titles.length) {
+                try {
+                    const fresh = await this.loadWorldInfoAsync(b.name, true);
+                    if (fresh && fresh.entries) {
+                        for (const title of titles) {
+                            const src = Object.values(b.book.entries || {}).find(e => e && e.comment === title);
+                            if (!src) continue;
+                            const clone = JSON.parse(JSON.stringify(src));
+                            const dst = Object.values(fresh.entries).find(e => e && e.comment === title);
+                            if (dst) Object.assign(dst, clone, { uid: dst.uid });
+                            else fresh.entries[clone.uid] = clone;
+                        }
+                        target = fresh;
+                    }
+                } catch (_) {}
+            }
+            ok = await this._writeBook(b.name, target);
         } catch (e) {
             console.warn('[nekotools] 批量写盘失败', e);
         }
@@ -856,6 +876,7 @@ export const stBridge = {
 
     /** 在已加载的 book 对象上就地插入/更新条目，返回条目对象（不再额外读盘） */
     upsertEntryInBook(book, title, content, { isConstant = false, keywords = [], extra = {} } = {}) {
+        try { this._batch && this._batch.dirtyTitles && this._batch.dirtyTitles.add(title); } catch (_) {}
         if (!book.entries) book.entries = {};
         let entry = Object.values(book.entries).find(e => e && e.comment === title);
         if (!entry) {
@@ -925,6 +946,11 @@ export const stBridge = {
             Object.assign(entry, extra);
         }
 
+        // 直接走 updateEntry 的条目（小总结/大总结等）也要记进本轮脏名单，
+        // 否则 commitBatch 重读后只搬 dirtyTitles，会把这部分更新丢掉。
+        if (this.batchBook(bookName) && this._batch?.dirtyTitles) {
+            this._batch.dirtyTitles.add(title);
+        }
         await this.persistLorebook(bookName, book);
     },
 
