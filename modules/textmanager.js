@@ -91,8 +91,8 @@ function buildStatusBar(raw) {
 
 function insideReasoning(prefix) {
     const s = String(prefix || '');
-    const opens = (s.match(/<(?:COT|cot|THINK|thinking|thought|isolation)\b[^>]*>/g) || []).length;
-    const closes = (s.match(/<\/(?:COT|cot|THINK|thinking|thought|isolation)>/g) || []).length;
+    const opens = (s.match(/<(?:COT|cot|THINK|thinking|thought)\b[^>]*>/g) || []).length;
+    const closes = (s.match(/<\/(?:COT|cot|THINK|thinking|thought)>/g) || []).length;
     return opens > closes;
 }
 
@@ -213,7 +213,6 @@ function stripHiddenFromExport(raw) {
         // 思考链常见容器：details / reasoning / thought / cot
         .replace(/<cot[\s\S]*?<\/cot>/gi, '')
         .replace(/<thinking[\s\S]*?<\/thinking>/gi, '')
-        .replace(/<isolation[\s\S]*?<\/isolation>/gi, '')
         .replace(/<details[^>]*>[\s\S]*?<\/details>/gi, '')
         .replace(/<div[^>]*(?:reasoning|thought|chain-of-thought|\bcot\b)[^>]*>[\s\S]*?<\/div>/gi, '')
         .replace(/<p[^>]*(?:reasoning|thought|chain-of-thought|\bcot\b)[^>]*>[\s\S]*?<\/p>/gi, '')

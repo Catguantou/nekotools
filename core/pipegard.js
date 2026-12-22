@@ -23,7 +23,6 @@ function maskBlocks(text) {
     const patterns = [
         /<COT>[\s\S]*?<\/COT>/gi,
         /<cot>[\s\S]*?<\/cot>/gi,
-        /<isolation>[\s\S]*?<\/isolation>/gi,
         /<THINK>[\s\S]*?<\/THINK>/gi,
         /<thinking>[\s\S]*?<\/thinking>/gi,
     ];
@@ -50,7 +49,7 @@ function bodySpans(text) {
     // 于是掉进这里，算出 [0, 5031]——整块 <COT> 思考都被当成正文，一修就把思考重排了。
     // 症状还是「竖线没修好」，因为 stripBrokenContentTags 刚插进去的那个换行让 newlines 不再等于 0。
     let start = 0;
-    const lead = text.match(/^\s*<(?:COT|cot|isolation|THINK|thinking)>[\s\S]*?<\/(?:COT|cot|isolation|THINK|thinking)>\s*/i);
+    const lead = text.match(/^\s*<(?:COT|cot|THINK|thinking)>[\s\S]*?<\/(?:COT|cot|THINK|thinking)>\s*/i);
     if (lead) start = lead[0].length;
     if (end > start && text.slice(start, end).trim()) spans.push([start, end]);
     return spans;
@@ -64,7 +63,7 @@ function bodySpans(text) {
 export function repairStatusTag(text) {
   let s = String(text ?? '');
   if (!s || s.indexOf('<ws_status>') === -1) return s;
-  // 只在正文区间里找：COT / isolation / thinking 这类后台块先盖成等长空格，
+  // 只在正文区间里找：COT / thinking 这类后台块先盖成等长空格，
   // 找到的位置再回原文替换。模型在思考里演练状态栏格式是常事，
   // 不遮的话那一段会被当成真状态栏改掉，思考就少一截——那是不可逆的。
   const start = maskBlocks(s).search(/<ws_status>/i);
