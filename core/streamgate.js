@@ -79,7 +79,7 @@ export class StreamGate {
                 const found = m.re.exec(this.buf);
                 if (found && (best === -1 || found.index < best)) { best = found.index; tag = m.tag; }
             }
-            const cot = /<(COT|cot|THINK|thinking|thought|isolation)>/.exec(this.buf);
+            const cot = /<(COT|cot|THINK|thinking|thought)>/.exec(this.buf);
             if (cot && (best === -1 || cot.index < best)) {
                 out += this.buf.slice(0, cot.index + cot[0].length);
                 this.buf = this.buf.slice(cot.index + cot[0].length);
