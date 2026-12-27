@@ -1597,6 +1597,25 @@ function aggregateText(value) {
     return String(value).trim();
 }
 
+/**
+ * 把 COT / THINK 这类思考块遮成等长空格（索引不变）；只有开标签没闭标签时遮到结尾。
+ * 模型在 COT 里演练 ws_* 格式时，那只是想一想，不算漏到正文的标签。
+ */
+function maskThoughtBlocks(text) {
+    let out = String(text ?? '');
+    const openRe = /<(COT|cot|THINK|thinking|thought)\b[^>]*>/;
+    let m;
+    while ((m = openRe.exec(out))) {
+        const start = m.index;
+        const afterOpen = start + m[0].length;
+        const closeRe = new RegExp('</' + m[1] + '>', 'i');
+        const c = closeRe.exec(out.slice(afterOpen));
+        const end = c ? afterOpen + c.index + c[0].length : out.length;
+        out = out.slice(0, start) + out.slice(start, end).replace(/[^\n]/g, ' ') + out.slice(end);
+    }
+    return out;
+}
+
 /** 兜底：模型没按契约包标签时，把漏到正文的未闭合 tag / 推演块切掉 */
 function sanitizeLastMessage() {
     const ctx = stBridge.getContext();
@@ -1611,8 +1630,10 @@ function sanitizeLastMessage() {
     const before = String(msg.mes || '');
     let text = before;
 
-    // 未闭合的 <ws_xxx> 标签及其后内容
-    text = text.replace(/\n*\s*<(ws_[a-z_]+)>[\s\S]*$/i, '');
+    // 未闭合的 <ws_xxx> 标签及其后内容——只看正文区，COT 里的演练不算
+    const masked = maskThoughtBlocks(text);
+    const leak = /\n*\s*<(ws_[a-z_]+)>/i.exec(masked);
+    if (leak) text = text.slice(0, leak.index);
     // 漏出标签的剧情推演块（同时命中「走向1」才判定，避免误伤正文）
     if (/走向\s*1/.test(text) && /(剧情推演|行为推演)/.test(text)) {
         text = text.replace(/\n*\s*(?:【剧情推演[^\n]*|##\s*1[.、]?\s*行为推演)[\s\S]*$/, '');
