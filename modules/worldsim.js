@@ -647,6 +647,23 @@ function rememberBigSummaryLayer(bookName, layer) {
     } catch (_) {}
 }
 
+/**
+ * 大总结落地后，把已经被它盖过的小总结压成占位。
+ * 必须走 upsertEntryInBook 把「小总结」记进本轮的 dirtyTitles，
+ * 否则批量写盘时只搬脏名单里的条目，这里的压缩会被重读的旧书盖回去。
+ */
+function compressSmallSummary(book) {
+    if (!book || !book.entries) return;
+    for (const entry of Object.values(book.entries)) {
+        if (!entry || entry.comment !== '小总结') continue;
+        if (entry.content === '（已浓缩入大总结）') continue;
+        stBridge.upsertEntryInBook(book, '小总结', '（已浓缩入大总结）', {
+            isConstant: true,
+            extra: { position: 4, depth: 999, order: 999, role: 2, insertion_order: 999 },
+        });
+    }
+}
+
 function countAiMessages(chat) {
     return (Array.isArray(chat) ? chat : []).filter(m => m && !m.is_user && (
         !m.is_system
@@ -2073,9 +2090,7 @@ export async function applyRefreshData(bookName, data, layer = 0) {
             summary.summary = 1;
         } else if (bigSummaryText) {
             const latest = await stBridge.loadWorldInfoAsync(bookName);
-            for (const entry of Object.values(latest?.entries || {})) {
-                if (entry.comment === '小总结') entry.content = '（已浓缩入大总结）';
-            }
+            compressSmallSummary(latest);
             await stBridge.persistLorebook(bookName, latest);
         }
 
@@ -2459,9 +2474,7 @@ registry.register({
                 position: 4, depth: 9999, order: 9999, role: 2, insertion_order: 9999
             });
             book = await stBridge.loadWorldInfoAsync(currentLorebook);
-            for (const entry of Object.values(book?.entries || {})) {
-                if (entry.comment === '小总结') entry.content = '（已浓缩入大总结）';
-            }
+            compressSmallSummary(book);
             await stBridge.persistLorebook(currentLorebook, book);
             rememberBigSummaryLayer(currentLorebook, replyLayer);
             rememberBigSummaryAt(currentLorebook, stBridge.getContext().chat?.length || 0);
