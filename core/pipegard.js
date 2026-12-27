@@ -121,8 +121,36 @@ export function closeMissingCot(text) {
     return s.slice(0, cut) + '\n</COT>' + s.slice(cut);
 }
 
+/**
+ * 模型偶尔把状态栏写两遍（两条 [[NT_STATUS]] 行）。
+ * 正文里只留最后一条，前面重复的连行带紧贴的空白一起删掉。
+ * COT / thinking 里的格式示例不动（先遮住再找）。
+ */
+export function dedupeStatus(text) {
+    const s = String(text ?? '');
+    if (!s || s.indexOf('[[NT_STATUS]]') === -1) return s;
+    const masked = maskBlocks(s);
+    const re = /\[\[NT_STATUS\]\][^\n]*/g;
+    const hits = [];
+    let m;
+    while ((m = re.exec(masked))) hits.push([m.index, m.index + m[0].length]);
+    if (hits.length <= 1) return s;
+    let out = s;
+    for (let i = hits.length - 2; i >= 0; i--) {
+        const [a, b] = hits[i];
+        let e = b;
+        while (e < out.length && /\s/.test(out[e])) e++;
+        out = out.slice(0, a) + out.slice(e);
+    }
+    return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /** 把正文里的「 | 」还原成空行；表格、日程这类本来就该有竖线的不动 */
 export function fixPipes(text) {
+    return dedupeStatus(fixPipesCore(text));
+}
+
+function fixPipesCore(text) {
     let s = String(text ?? '');
     if (!s) return s;
     s = repairStatusTag(stripBrokenContentTags(closeMissingCot(s)));
