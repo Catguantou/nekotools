@@ -2,7 +2,7 @@ import { registry } from '../core/registry.js';
 import { PLAYERSTATE_SECTIONS, playerstatePreviewPrompt } from './playerstate.js';
 import { stBridge } from '../core/st_bridge.js';
 import { settings as coreSettings } from '../core/settings.js';
-import { touchSlot, getSlotClock, setSlotClock, appendSlotLog, getSlotMeta, setSlotMeta } from '../core/slots.js';
+import { touchSlot, getSlotClock, setSlotClock, appendSlotLog, getSlotMeta, setSlotMeta, createSlot } from '../core/slots.js';
 import { loadConfig, getCachedConfig } from '../core/worldcfg.js';
 import { migrateIndex, syncChars, syncNames, refreshChar, refreshBriefs, parseIndex, INDEX_TITLE } from '../core/worldindex.js';
 import { applyMapOps, setCurrent, mapHasStructure, parseMap, migrateMap, MAP_TITLE } from '../core/worldmap.js';
@@ -704,6 +704,69 @@ let lastAppliedUpdate = null;
 // swipe/continue 是就地改最后一条消息，层号不能 +1。
 let lastGenerationType = '';
 
+// 聊天 ⇄ 存档绑定：chat_metadata 里存当前聊天绑定的追踪书
+const CHAT_SLOT_KEY = 'nekotool_slot';
+// 回滚快照也存进聊天 metadata，刷新页面后还能回退
+const CHAT_UNDO_KEY = 'nekotool_undo';
+
+function chatMeta() {
+    try { return stBridge.getContext().chatMetadata || null; } catch (_) { return null; }
+}
+function saveChatMeta() {
+    try {
+        const ctx = stBridge.getContext();
+        if (typeof ctx.saveMetadataDebounced === 'function') ctx.saveMetadataDebounced();
+        else if (typeof ctx.saveMetadata === 'function') ctx.saveMetadata();
+    } catch (_) {}
+}
+function persistUndo(undo) {
+    const md = chatMeta();
+    if (!md) return;
+    if (undo) md[CHAT_UNDO_KEY] = undo;
+    else delete md[CHAT_UNDO_KEY];
+    saveChatMeta();
+}
+function readUndo() {
+    const md = chatMeta();
+    const u = md && md[CHAT_UNDO_KEY];
+    return u && typeof u === 'object' ? u : null;
+}
+
+/**
+ * 每段聊天对应自己的追踪书：
+ * - 已绑定过 → 切回它那一本
+ * - 没绑定、但聊天里已经有内容（老聊天迁移）→ 沿用当前活动档并记下绑定
+ * - 没绑定、只有开场白/空聊天（新聊天）→ 自动开下一档
+ */
+async function bindChatBook(fallbackName) {
+    const ctx = stBridge.getContext();
+    const md = ctx.chatMetadata;
+    if (!md) return fallbackName;
+    let bound = typeof md[CHAT_SLOT_KEY] === 'string' ? md[CHAT_SLOT_KEY] : '';
+    if (bound && !(await stBridge.bookExists(bound))) bound = '';
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    if (!bound) {
+        if (chat.length > 1 && fallbackName && await stBridge.bookExists(fallbackName)) {
+            bound = fallbackName;
+        } else {
+            try {
+                const created = await createSlot();
+                bound = created && created.name ? created.name : '';
+            } catch (e) {
+                console.warn('[worldsim] 新聊天自动开档失败', e);
+            }
+        }
+    }
+    if (!bound) return fallbackName;
+    md[CHAT_SLOT_KEY] = bound;
+    if (!stBridge.isGloballyActivated(bound)) {
+        await stBridge.mountGlobalWorldbook(bound, true);
+    }
+    if (bound !== fallbackName) await stBridge.deactivateStaleAutoBooks(bound);
+    saveChatMeta();
+    return bound;
+}
+
 function cloneBook(book) {
     try {
         return JSON.parse(JSON.stringify(book));
@@ -714,10 +777,12 @@ function cloneBook(book) {
 }
 
 async function restoreLastApplied(reason) {
-    if (!lastAppliedUpdate) return false;
+    if (!lastAppliedUpdate) lastAppliedUpdate = readUndo();
+    if (!lastAppliedUpdate || typeof lastAppliedUpdate !== 'object') return false;
     const ctx = stBridge.getContext();
     if (lastAppliedUpdate.chatId !== (ctx.chatId ?? null)) {
         lastAppliedUpdate = null;
+        persistUndo(null);
         return false;
     }
     try {
@@ -725,6 +790,7 @@ async function restoreLastApplied(reason) {
         if (!(await stBridge.bookExists(lastAppliedUpdate.bookName))) {
             console.warn('[worldsim] 追踪书已删除，丢弃回滚快照');
             lastAppliedUpdate = null;
+            persistUndo(null);
             return false;
         }
         await stBridge._writeBook(lastAppliedUpdate.bookName, lastAppliedUpdate.pre);
@@ -741,6 +807,7 @@ async function restoreLastApplied(reason) {
         }
         console.log('[worldsim] 已回滚上一次追踪更新（' + reason + '）');
         lastAppliedUpdate = null;
+        persistUndo(null);
         return true;
     } catch (e) {
         console.warn('[worldsim] 回滚失败', e);
@@ -2292,9 +2359,12 @@ registry.register({
                 setTimeout(async () => {
                     try {
                         if (!settings.enabled) return;
-                        const name = getLorebookName();
+                        // 每段聊天对应自己的追踪书：新聊天自动开下一档，旧聊天切回它绑定的那一档
+                        lastAppliedUpdate = readUndo();
+                        const name = await bindChatBook(getLorebookName());
                         if (!name) return;
                         const book = await stBridge.ensureWorldbook(name);
+                        if (!stBridge.isGloballyActivated(name)) await stBridge.mountGlobalWorldbook(name, true);
                         // 换会话：清掉上一段会话留下的剧情推演条目，避免污染新对话（同一角色卡也可能开新聊天）
                         const chatId = stBridge.getContext().chatId;
                         if (book && lastChatId !== null && chatId !== lastChatId) {
@@ -2326,9 +2396,10 @@ registry.register({
             });
         }
 
-        // 删除最后一条 AI 消息：同样回滚它带来的更新
+        // 删除最后一条 AI 消息：同样回滚它带来的更新（刷新后快照从聊天 metadata 读回）
         if (ctx.eventSource && ctx.eventTypes?.MESSAGE_DELETED) {
             ctx.eventSource.on(ctx.eventTypes.MESSAGE_DELETED, (id) => {
+                if (!lastAppliedUpdate) lastAppliedUpdate = readUndo();
                 if (lastAppliedUpdate && Number(id) === lastAppliedUpdate.mesId) {
                     restoreLastApplied('消息被删除');
                 }
@@ -2482,6 +2553,8 @@ registry.register({
             clockBefore: getSlotClock(currentLorebook),
             at: Date.now(),
         };
+        // 同时写进聊天 metadata：刷新页面之后还能靠这份快照回滚
+        persistUndo(lastAppliedUpdate);
 
         // 状态栏 → 时钟（只存设置，供 TOOL 菜单显示和跳跃检测）
         const clockNow = (await applyClock(currentLorebook, captured, replyLayer)) || getSlotClock(currentLorebook);
