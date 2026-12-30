@@ -127,10 +127,26 @@ export function upgradeStatusBars(root = document) {
             }
             if (idx === -1) { before += value; continue; }
             const after = value.slice(idx + NT_STATUS_MARKER.length);
-            const line = after.split('\n')[0];
-            const cutEnd = idx + NT_STATUS_MARKER.length + line.length;
+            // 2026-12-31 05:09：模型按新版提示词把状态栏写成四行（时间 / 地点 / 天气 / 温度），
+            // 旧逻辑只拿标记后的第一行，遇到紧接着的换行就拿到空串，buildStatusBar 返回 null，
+            // 于是状态栏没渲染、四行字段留在正文里。这里把连续的「字段: 值」行整块吃掉。
+            const rawLines = after.split('\n');
+            const fieldLines = [];
+            let consumed = 0;
+            for (let i = 0; i < rawLines.length && fieldLines.length < 8; i++) {
+                const t = rawLines[i].replace(/\r$/, '').trim();
+                if (!t) {
+                    if (fieldLines.length === 0 && i === 0) { consumed = i + 1; continue; }
+                    break;
+                }
+                if (!/[|｜]/.test(t) && !/^[^:：\s]{1,10}[:：]/.test(t)) break;
+                fieldLines.push(t);
+                consumed = i + 1;
+            }
+            const cutLen = consumed ? rawLines.slice(0, consumed).join('\n').length : 0;
+            const cutEnd = idx + NT_STATUS_MARKER.length + cutLen;
             node.nodeValue = value.slice(0, idx).replace(/\s+$/, '') + value.slice(cutEnd).replace(/^\r?\n/, '');
-            const bar = buildStatusBar(line);
+            const bar = buildStatusBar(fieldLines.join('\n'));
             if (bar) {
                 textEl.prepend(bar);
                 textEl.dataset.ntStatusPlaced = '1';

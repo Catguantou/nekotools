@@ -68,23 +68,46 @@ export function repairStatusTag(text) {
   // 不遮的话那一段会被当成真状态栏改掉，思考就少一截——那是不可逆的。
   const start = maskBlocks(s).search(/<ws_status>/i);
   if (start < 0) return s;
-  // 闭合标签可以缺，但缺的时候只许吃到【本行末尾】。
-  // 2026-11-30 的病历是 (?:<\/ws_status>|$)：那个 $ 在缺闭合时一口吞到消息结尾，
-  // 整条正文被压成一行 [[NT_STATUS]]。所以这里用 \n 收口，不碰下一行。
-  // 2026-12-02 00:07 用户报的更极端：标签紧贴在句子尾巴上（「…正中央。<ws_status> | 时间:…」），
-  // 前面连换行都没有，也没有闭合标签——旧的正则要求 [\s\S]*? 后面必然跟 <\/ws_status>，于是整段不动。
-  const re = /<ws_status>[ \t|｜]*([^\n]*?)(?:<\/ws_status>[ \t]*|\n|$)/i;
-  re.lastIndex = start;
-  const m = re.exec(s);
-  if (!m || m.index !== start) return s;
-  const end = start + m[0].length;
-  const fields = m[1]
+  // 2026-12-31 05:09：新版提示词让模型把状态栏写成四行（时间 / 地点 / 天气 / 温度），
+  // 旧正则只吃第一行，后三行就漏成正文。现在：有闭合标签就吃到闭合；
+  // 缺闭合时只吃连续的「字段: 值」行，遇到空行或正文行立刻停，不吞消息尾巴。
+  const openEnd = start + '<ws_status>'.length;
+  const tail = s.slice(openEnd);
+  const closeIdx = tail.search(/<\/ws_status>/i);
+  let rawBody;
+  let end;
+  if (closeIdx >= 0) {
+    rawBody = tail.slice(0, closeIdx);
+    const afterClose = tail.slice(closeIdx).match(/^<\/ws_status>[ \t]*/i);
+    end = openEnd + closeIdx + (afterClose ? afterClose[0].length : '</ws_status>'.length);
+  } else {
+    const lines = tail.split('\n');
+    const taken = [];
+    let used = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      const t = raw.replace(/<\/?content>/gi, ' ').trim();
+      const step = raw.length + (i < lines.length - 1 ? 1 : 0);
+      if (!t) {
+        // 新版提示词是 `<ws_status>` 单独一行、字段从下一行开始，开头的空行直接跳过
+        if (taken.length === 0) { used += step; continue; }
+        break;
+      }
+      const parts = t.split(/[|｜]/).map(x => x.trim()).filter(Boolean);
+      if (!parts.length || !parts.some(f => /^[^:：\s]{1,10}[:：]/.test(f))) break;
+      taken.push(raw);
+      used += step;
+    }
+    rawBody = taken.join('\n');
+    end = openEnd + used;
+  }
+  const fields = rawBody
     .replace(/<\/?content>/gi, ' ')
-    .split(/[|｜]/)
+    .split(/[|｜\n]/)
     .map(x => x.trim())
     .filter(Boolean);
   // 只认真的像状态栏的（至少一个「字段: 值」），免得把正文里随手写的 <ws_status> 也吃掉
-  if (!fields.length || !fields.some(f => /^[^:：]{1,8}[:：]/.test(f))) return s;
+  if (!fields.length || !fields.some(f => /^[^:：\s]{1,10}[:：]/.test(f))) return s;
   const marker = `\n\n[[NT_STATUS]]${fields.join(' | ')}\n`;
   // 前面紧贴正文时补一个空行，不然状态条会粘在句子尾巴上
   const before = s.slice(0, start);
@@ -130,14 +153,40 @@ export function dedupeStatus(text) {
     const s = String(text ?? '');
     if (!s || s.indexOf('[[NT_STATUS]]') === -1) return s;
     const masked = maskBlocks(s);
-    const re = /\[\[NT_STATUS\]\][^\n]*/g;
-    const hits = [];
+    // 2026-12-31：状态栏可能是多行（时间 / 地点 / 天气 / 温度 各一行），
+    // 旧正则只删标记所在的那一行，重复块的后三行会留在正文里。
+    const blocks = [];
+    const re = /\[\[NT_STATUS\]\]/g;
     let m;
-    while ((m = re.exec(masked))) hits.push([m.index, m.index + m[0].length]);
-    if (hits.length <= 1) return s;
+    while ((m = re.exec(masked))) {
+        const start = m.index;
+        const markEnd = start + m[0].length;
+        let end = markEnd;
+        const lineEnd = masked.indexOf('\n', markEnd);
+        const lineStop = lineEnd === -1 ? masked.length : lineEnd;
+        const sameLine = masked.slice(markEnd, lineStop).trim();
+        if (sameLine) {
+            end = lineStop;
+        } else {
+            let pos = lineStop + 1;
+            while (pos <= masked.length) {
+                const nl = masked.indexOf('\n', pos);
+                const stop = nl === -1 ? masked.length : nl;
+                const t = masked.slice(pos, stop).trim();
+                if (!t) break;
+                if (!/[|｜]/.test(t) && !/^[^:：\s]{1,10}[:：]/.test(t)) break;
+                end = stop;
+                if (nl === -1) break;
+                pos = nl + 1;
+            }
+        }
+        blocks.push([start, end]);
+        re.lastIndex = Math.max(markEnd, end);
+    }
+    if (blocks.length <= 1) return s;
     let out = s;
-    for (let i = hits.length - 2; i >= 0; i--) {
-        const [a, b] = hits[i];
+    for (let i = blocks.length - 2; i >= 0; i--) {
+        const [a, b] = blocks[i];
         let e = b;
         while (e < out.length && /\s/.test(out[e])) e++;
         out = out.slice(0, a) + out.slice(e);
