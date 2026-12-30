@@ -719,6 +719,13 @@ function saveChatMeta() {
         else if (typeof ctx.saveMetadata === 'function') ctx.saveMetadata();
     } catch (_) {}
 }
+async function saveChatMetaNow() {
+    try {
+        const ctx = stBridge.getContext();
+        if (typeof ctx.saveMetadata === 'function') await ctx.saveMetadata();
+        else if (typeof ctx.saveMetadataDebounced === 'function') ctx.saveMetadataDebounced();
+    } catch (_) {}
+}
 function persistUndo(undo) {
     const md = chatMeta();
     if (!md) return;
@@ -738,11 +745,24 @@ function readUndo() {
  * - 没绑定、但聊天里已经有内容（老聊天迁移）→ 沿用当前活动档并记下绑定
  * - 没绑定、只有开场白/空聊天（新聊天）→ 自动开下一档
  */
-async function bindChatBook(fallbackName) {
+let bindChatChain = Promise.resolve();
+const chatSlotMemo = new Map();
+
+/** 串行执行：CHAT_CHANGED 连着来几次时，不能让它们各自开出一本新书 */
+function bindChatBook(fallbackName) {
+    bindChatChain = bindChatChain
+        .then(() => bindChatBookInner(fallbackName))
+        .catch(() => fallbackName);
+    return bindChatChain;
+}
+
+async function bindChatBookInner(fallbackName) {
     const ctx = stBridge.getContext();
     const md = ctx.chatMetadata;
     if (!md) return fallbackName;
+    const cid = ctx.chatId ?? null;
     let bound = typeof md[CHAT_SLOT_KEY] === 'string' ? md[CHAT_SLOT_KEY] : '';
+    if (!bound && cid && chatSlotMemo.has(cid)) bound = chatSlotMemo.get(cid) || '';
     if (bound && !(await stBridge.bookExists(bound))) bound = '';
     const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
     if (!bound) {
@@ -759,11 +779,14 @@ async function bindChatBook(fallbackName) {
     }
     if (!bound) return fallbackName;
     md[CHAT_SLOT_KEY] = bound;
+    if (cid) chatSlotMemo.set(cid, bound);
     if (!stBridge.isGloballyActivated(bound)) {
         await stBridge.mountGlobalWorldbook(bound, true);
     }
     if (bound !== fallbackName) await stBridge.deactivateStaleAutoBooks(bound);
     saveChatMeta();
+    // 立刻写盘一次：不能等它五秒后自己写，等她刷新页面时这个绑定就没了
+    await saveChatMetaNow();
     return bound;
 }
 
@@ -853,29 +876,34 @@ function pruneDeadTailVersions() {
 }
 
 /** 重 roll / swipe 前：最后一条回复即将重写，它那一层的版本要先摘掉 */
-function dropVersionForLastReply() {
-    const chat = stBridge.getContext().chat || [];
-    const last = chat[chat.length - 1];
-    const sd = last && last.send_date ? String(last.send_date) : '';
-    if (!sd) return;
-    const v = readVersions();
-    if (!v) return;
-    const i = v.entries.findIndex(x => x && String(x.sendDate || '') === sd);
-    if (i >= 0) {
-        v.entries.length = i;
-        saveVersions(v.entries.length ? v : null);
+const MAX_CHAT_VERSION_BYTES = 1200 * 1000;
+
+/** 条数多的同时，整份数据也别太大：超了就丢最旧的，最近的楼层留着 */
+function trimVersionsByBudget(v) {
+    if (v.entries.length > MAX_CHAT_VERSIONS) v.entries.splice(0, v.entries.length - MAX_CHAT_VERSIONS);
+    let total = 0, keepFrom = 0;
+    for (let i = v.entries.length - 1; i >= 0; i--) {
+        let len = 0;
+        try { len = JSON.stringify(v.entries[i]).length; } catch (_) {}
+        total += len;
+        if (total > MAX_CHAT_VERSION_BYTES && i < v.entries.length - 1) { keepFrom = i + 1; break; }
+        keepFrom = i;
     }
+    if (keepFrom > 0) v.entries.splice(0, keepFrom);
 }
 
 /** 本轮结束后，把「回复这一楼前后的差异」记进聊天 metadata，供删楼时按楼层回退 */
-async function recordBookVersion({ bookName, replyLayer, chatId, preBook }) {
+async function recordBookVersion({ bookName, replyLayer, chatId, preBook, postBook: readyPost }) {
     try {
         const ctx = stBridge.getContext();
         if ((ctx.chatId ?? null) !== (chatId ?? null)) return;
         const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
         const msg = chat[replyLayer - 1];
         if (!msg) return;
-        const postBook = await stBridge.loadWorldInfoAsync(bookName, true);
+        // 刚落盘的 batch 书先用着，省掉再向服务器读一整本
+        const postBook = readyPost && readyPost.entries
+            ? readyPost
+            : await stBridge.loadWorldInfoAsync(bookName, true);
         if (!postBook || !postBook.entries) return;
         const diff = buildBookDiff(preBook, postBook);
         if (!diff.length) return;
@@ -896,7 +924,7 @@ async function recordBookVersion({ bookName, replyLayer, chatId, preBook }) {
             key, sendDate, layer: replyLayer, diff,
             clockBefore: getSlotClock(bookName), at: Date.now(),
         });
-        if (v.entries.length > MAX_CHAT_VERSIONS) v.entries.splice(0, v.entries.length - MAX_CHAT_VERSIONS);
+        trimVersionsByBudget(v);
         saveVersions(v);
         try { msg.extra = msg.extra || {}; msg.extra.nekotool_ver = key; } catch (_) {}
     } catch (e) {
@@ -909,17 +937,10 @@ async function recordBookVersion({ bookName, replyLayer, chatId, preBook }) {
  * 最早一条「版本表里有、聊天里已经没有」的回复，就是被删掉的最早一层；
  * 把它的 diff 逆回去，并把那一层之后的版本全部丢掉。
  */
-async function rollbackDeletedVersion() {
-    const ctx = stBridge.getContext();
-    const v = readVersions();
-    if (!v || !v.book || !v.entries.length) return false;
-    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
-    const alive = new Set();
-    for (const m of chat) if (m && m.send_date) alive.add(String(m.send_date));
-    const idx = v.entries.findIndex(x => x && x.sendDate && !alive.has(String(x.sendDate)));
-    if (idx < 0) return false;
+/** 把版本表第 idx 层之前的状态逆回来，并把 idx 及之后的版本丢掉 */
+async function applyVersionRollback(v, idx) {
     const target = v.entries[idx];
-    if (!(await stBridge.bookExists(v.book))) return false;
+    if (!target || !(await stBridge.bookExists(v.book))) return false;
     const book = await stBridge.loadWorldInfoAsync(v.book, true);
     if (!book || !book.entries) return false;
     applyBookDiffInPlace(book, target.diff);
@@ -937,8 +958,49 @@ async function rollbackDeletedVersion() {
     saveVersions(v.entries.length ? v : null);
     lastAppliedUpdate = null;
     persistUndo(null);
-    console.log('[worldsim] 已回滚到被删楼之前（第 ' + (target.layer || '?') + ' 层）');
+    console.log('[worldsim] 已回滚到楼前（第 ' + (target.layer || '?') + ' 层）');
     return true;
+}
+
+/**
+ * 删楼回退：拿当前聊天里还在的消息和版本表对账。
+ * 最早一条「版本表里有、聊天里已经没有」的回复，就是被删掉的最早一层；
+ * 把它的 diff 逆回去，并把那一层之后的版本全部丢掉。
+ */
+async function rollbackDeletedVersion() {
+    const ctx = stBridge.getContext();
+    const v = readVersions();
+    if (!v || !v.book || !v.entries.length) return false;
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    const alive = new Set();
+    for (const m of chat) if (m && m.send_date) alive.add(String(m.send_date));
+    const idx = v.entries.findIndex(x => x && x.sendDate && !alive.has(String(x.sendDate)));
+    if (idx < 0) return false;
+    return await applyVersionRollback(v, idx);
+}
+
+/**
+ * 重 roll / swipe 的回退（刷新页面后内存快照没了也认）：
+ * 先按最后一条 AI 回复的 send_date 找它那一层版本，找不到再按「已经不在聊天里」找。
+ */
+async function rollbackVersionForLastReply() {
+    const ctx = stBridge.getContext();
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    const v = readVersions();
+    if (!v || !v.book || !v.entries.length) return false;
+    let last = null;
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const m = chat[i];
+        if (m && !m.is_user && !m.is_system) { last = m; break; }
+    }
+    const sd = last && last.send_date ? String(last.send_date) : '';
+    let idx = sd ? v.entries.findIndex(x => x && String(x.sendDate || '') === sd) : -1;
+    if (idx < 0) {
+        const alive = new Set(chat.map(m => (m && m.send_date) ? String(m.send_date) : '').filter(Boolean));
+        idx = v.entries.findIndex(x => x && x.sendDate && !alive.has(String(x.sendDate)));
+    }
+    if (idx < 0) return false;
+    return await applyVersionRollback(v, idx);
 }
 
 function cloneBook(book) {
@@ -951,6 +1013,9 @@ function cloneBook(book) {
 }
 
 async function restoreLastApplied(reason) {
+    if (!lastAppliedUpdate && reason === '重新生成') {
+        if (await rollbackVersionForLastReply()) return true;
+    }
     if (!lastAppliedUpdate) lastAppliedUpdate = readUndo();
     if (!lastAppliedUpdate || typeof lastAppliedUpdate !== 'object') return false;
     const ctx = stBridge.getContext();
@@ -2566,7 +2631,6 @@ registry.register({
                 const t = typeof type === 'string' ? type : (type && type.type);
                 lastGenerationType = t || '';
                 if (t === 'regenerate' || t === 'swipe') {
-                    dropVersionForLastReply();
                     restoreLastApplied('重新生成');
                 }
             });
@@ -2733,9 +2797,7 @@ registry.register({
             clockBefore: getSlotClock(currentLorebook),
             at: Date.now(),
         };
-        // 同时写进聊天 metadata：刷新页面之后还能靠这份快照回滚
-        persistUndo(lastAppliedUpdate);
-        // 这一楼的增量版本（删楼时按楼层回退用）
+        // 这一楼的增量版本（删楼时按楼层回退用；不再把整本 pre 塞进聊天记录）
         pendingVersion = {
             bookName: currentLorebook,
             replyLayer,
@@ -2940,6 +3002,12 @@ registry.register({
         }
         } finally {
             // 一轮结束统一落盘（只写一次）
+            if (pendingVersion) {
+                try {
+                    const b = typeof stBridge.batchBook === 'function' ? stBridge.batchBook(pendingVersion.bookName) : null;
+                    pendingVersion.postBook = b || null;
+                } catch (_) {}
+            }
             await stBridge.commitBatch();
             if (pendingVersion) {
                 try { await recordBookVersion(pendingVersion); }
