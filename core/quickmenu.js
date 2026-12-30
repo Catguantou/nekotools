@@ -223,9 +223,60 @@ function renderSlots(container) {
     hint.textContent = '当前档 = 正在使用的那本世界书。切换后下一句话会写进新档。';
     container.appendChild(hint);
 
+    // 批量管理：勾选多档后一起删
+    const tool = document.createElement('div');
+    tool.className = 'nt-quick-slot-toolbar';
+    const selAll = document.createElement('button');
+    selAll.type = 'button';
+    selAll.className = 'nt-quick-btn-text';
+    selAll.textContent = '全选';
+    const delSel = document.createElement('button');
+    delSel.type = 'button';
+    delSel.className = 'nt-quick-btn-text danger';
+    delSel.textContent = '删除选中';
+    delSel.disabled = true;
+    const picked = () => [...container.querySelectorAll('input.nt-slot-check:checked')]
+        .map(x => Number(x.dataset.slot)).filter(n => Number.isFinite(n) && n > 0);
+    const refreshPick = () => {
+        const n = picked().length;
+        delSel.textContent = n ? `删除选中（${n}）` : '删除选中';
+        delSel.disabled = n === 0;
+    };
+    selAll.addEventListener('click', () => {
+        const boxes = [...container.querySelectorAll('input.nt-slot-check:not(:disabled)')];
+        const allChecked = boxes.length > 0 && boxes.every(b => b.checked);
+        boxes.forEach(b => { b.checked = !allChecked; });
+        selAll.textContent = allChecked ? '全选' : '取消全选';
+        refreshPick();
+    });
+    delSel.addEventListener('click', async () => {
+        const ns = picked();
+        if (!ns.length) return;
+        if (!(await ntConfirm(`确定删除选中的 ${ns.length} 个存档？这些档的进度会消失（建议先快速存档）。`, { ok: '批量删除', danger: true }))) return;
+        delSel.disabled = true;
+        let ok = 0, failed = 0;
+        for (const n of ns) {
+            try { await deleteSlot(n); ok++; } catch (e) { failed++; console.warn('[nekotools] 批量删除存档失败', n, e); }
+        }
+        toast(failed ? `已删除 ${ok} 个，${failed} 个失败` : `已删除 ${ok} 个存档`, failed ? 'error' : 'success');
+        renderSlots(container);
+    });
+    tool.appendChild(selAll);
+    tool.appendChild(delSel);
+    container.appendChild(tool);
+
     for (const s of slots) {
         const row = document.createElement('div');
         row.className = 'nt-quick-slot' + (s.current ? ' current' : '');
+
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.className = 'nt-slot-check';
+        check.dataset.slot = String(s.n);
+        check.disabled = !s.exists;
+        check.title = s.exists ? '勾选后可批量删除' : '这个档还没创建';
+        check.addEventListener('change', refreshPick);
+        row.appendChild(check);
 
         const main = document.createElement('div');
         main.className = 'nt-quick-slot-main';
