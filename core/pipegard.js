@@ -145,6 +145,52 @@ export function closeMissingCot(text) {
 }
 
 /**
+ * 2026-12-31 05:15：模型把状态栏直接写成 `[[NT_STATUS]]` 后换行的四行字段。
+ * 酒馆把换行渲染成 <br>，四行会落在不同的文本节点里，前端只认单个节点就找不到字段。
+ * 这里先在消息文本层折叠成一行：`[[NT_STATUS]]时间: … | 地点: … | 天气: … | 温度: …`。
+ * COT / thinking 里的示例不动；遇到空行或正文行就停，不吞正文。
+ */
+export function flattenStatusBlocks(text) {
+    const s = String(text ?? '');
+    if (!s || s.indexOf('[[NT_STATUS]]') === -1) return s;
+    const masked = maskBlocks(s);
+    let out = '';
+    let last = 0;
+    let changed = false;
+    const re = /\[\[NT_STATUS\]\]/g;
+    let m;
+    while ((m = re.exec(masked))) {
+        const start = m.index;
+        const markEnd = start + m[0].length;
+        const lineEnd = masked.indexOf('\n', markEnd);
+        const stop = lineEnd === -1 ? masked.length : lineEnd;
+        if (masked.slice(markEnd, stop).trim()) continue; // 同一行已经有字段，不动
+        let pos = stop + 1;
+        const fields = [];
+        let end = markEnd;
+        while (pos < s.length) {
+            const nl = s.indexOf('\n', pos);
+            const lineStop = nl === -1 ? s.length : nl;
+            const t = s.slice(pos, lineStop).trim();
+            if (!t) break;
+            if (!/[|｜]/.test(t) && !/^[^:：\s]{1,10}[:：]/.test(t)) break;
+            fields.push(t);
+            end = lineStop;
+            if (nl === -1) break;
+            pos = nl + 1;
+        }
+        if (!fields.length) continue;
+        out += s.slice(last, start) + '[[NT_STATUS]]' + fields.join(' | ');
+        last = end;
+        re.lastIndex = Math.max(markEnd, end);
+        changed = true;
+    }
+    if (!changed) return s;
+    out += s.slice(last);
+    return out;
+}
+
+/**
  * 模型偶尔把状态栏写两遍（两条 [[NT_STATUS]] 行）。
  * 正文里只留最后一条，前面重复的连行带紧贴的空白一起删掉。
  * COT / thinking 里的格式示例不动（先遮住再找）。
@@ -209,7 +255,7 @@ export function stripLeakedNtSummary(text) {
 
 /** 把正文里的「 | 」还原成空行；表格、日程这类本来就该有竖线的不动 */
 export function fixPipes(text) {
-    return dedupeStatus(stripLeakedNtSummary(fixPipesCore(text)));
+    return dedupeStatus(flattenStatusBlocks(stripLeakedNtSummary(fixPipesCore(text))));
 }
 
 function fixPipesCore(text) {
