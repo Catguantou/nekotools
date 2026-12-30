@@ -767,6 +767,180 @@ async function bindChatBook(fallbackName) {
     return bound;
 }
 
+const CHAT_VERSIONS_KEY = 'nekotool_versions';
+const MAX_CHAT_VERSIONS = 120;
+
+function readVersions() {
+    const md = chatMeta();
+    const v = md && md[CHAT_VERSIONS_KEY];
+    return v && Array.isArray(v.entries) ? v : null;
+}
+function saveVersions(v) {
+    const md = chatMeta();
+    if (!md) return;
+    if (v) md[CHAT_VERSIONS_KEY] = v;
+    else delete md[CHAT_VERSIONS_KEY];
+    saveChatMeta();
+}
+
+/** 一轮前后世界书的差异：只记改过的条目（before 是旧条目整条；本轮新增的记 null） */
+export function buildBookDiff(preBook, postBook) {
+    const toMap = (b) => {
+        const m = new Map();
+        for (const e of Object.values((b && b.entries) || {})) {
+            if (e && e.comment) m.set(e.comment, e);
+        }
+        return m;
+    };
+    const pre = toMap(preBook), post = toMap(postBook);
+    const diff = [];
+    for (const [c, e] of pre) {
+        const n = post.get(c);
+        if (!n || n.content !== e.content || n.disable !== e.disable || n.constant !== e.constant) {
+            diff.push({ comment: c, before: JSON.parse(JSON.stringify(e)) });
+        }
+    }
+    for (const c of post.keys()) {
+        if (!pre.has(c)) diff.push({ comment: c, before: null });
+    }
+    return diff;
+}
+
+export function applyBookDiffInPlace(book, diff) {
+    if (!book || !book.entries) return;
+    for (const item of diff || []) {
+        let curKey = null, cur = null;
+        for (const [k, v] of Object.entries(book.entries)) {
+            if (v && v.comment === item.comment) { curKey = k; cur = v; break; }
+        }
+        if (item.before) {
+            const copy = JSON.parse(JSON.stringify(item.before));
+            if (curKey !== null) book.entries[curKey] = copy;
+            else {
+                let uid = String(copy.uid || (Date.now().toString() + Math.floor(Math.random() * 1000)));
+                while (book.entries[uid]) uid = Date.now().toString() + Math.floor(Math.random() * 100000);
+                copy.uid = uid;
+                book.entries[uid] = copy;
+            }
+        } else if (curKey !== null) {
+            delete book.entries[curKey];
+        }
+    }
+}
+
+function versionAliveDates() {
+    const chat = stBridge.getContext().chat || [];
+    const alive = new Set();
+    for (const m of chat) if (m && m.send_date) alive.add(String(m.send_date));
+    return alive;
+}
+
+/** 版本表尾部：那些消息已经不在聊天里的版本，应当已经被回滚/作废，切掉 */
+function pruneDeadTailVersions() {
+    const v = readVersions();
+    if (!v || !v.entries.length) return;
+    const alive = versionAliveDates();
+    let cut = v.entries.length;
+    while (cut > 0) {
+        const sd = String(v.entries[cut - 1].sendDate || '');
+        if (!sd || alive.has(sd)) break;
+        cut--;
+    }
+    if (cut !== v.entries.length) {
+        v.entries.length = cut;
+        saveVersions(v.entries.length ? v : null);
+    }
+}
+
+/** 重 roll / swipe 前：最后一条回复即将重写，它那一层的版本要先摘掉 */
+function dropVersionForLastReply() {
+    const chat = stBridge.getContext().chat || [];
+    const last = chat[chat.length - 1];
+    const sd = last && last.send_date ? String(last.send_date) : '';
+    if (!sd) return;
+    const v = readVersions();
+    if (!v) return;
+    const i = v.entries.findIndex(x => x && String(x.sendDate || '') === sd);
+    if (i >= 0) {
+        v.entries.length = i;
+        saveVersions(v.entries.length ? v : null);
+    }
+}
+
+/** 本轮结束后，把「回复这一楼前后的差异」记进聊天 metadata，供删楼时按楼层回退 */
+async function recordBookVersion({ bookName, replyLayer, chatId, preBook }) {
+    try {
+        const ctx = stBridge.getContext();
+        if ((ctx.chatId ?? null) !== (chatId ?? null)) return;
+        const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+        const msg = chat[replyLayer - 1];
+        if (!msg) return;
+        const postBook = await stBridge.loadWorldInfoAsync(bookName, true);
+        if (!postBook || !postBook.entries) return;
+        const diff = buildBookDiff(preBook, postBook);
+        if (!diff.length) return;
+        const sendDate = String(msg.send_date || '');
+        const key = sendDate || ('layer:' + replyLayer);
+        let v = readVersions();
+        if (!v || v.book !== bookName) v = { book: bookName, entries: [] };
+        // 版本表里已经不在聊天里的旧消息：它们之后的状态不可信，从最早那条起切掉
+        const alive = versionAliveDates();
+        if (v.entries.length) {
+            const firstDead = v.entries.findIndex(x => x && x.sendDate && !alive.has(String(x.sendDate)));
+            if (firstDead >= 0) v.entries.length = Math.min(v.entries.length, firstDead);
+        }
+        // 同一消息重新生成：从这一条开始重记，后面旧的层层作废
+        const same = sendDate ? v.entries.findIndex(x => x && String(x.sendDate || '') === sendDate) : -1;
+        if (same >= 0) v.entries.length = same;
+        v.entries.push({
+            key, sendDate, layer: replyLayer, diff,
+            clockBefore: getSlotClock(bookName), at: Date.now(),
+        });
+        if (v.entries.length > MAX_CHAT_VERSIONS) v.entries.splice(0, v.entries.length - MAX_CHAT_VERSIONS);
+        saveVersions(v);
+        try { msg.extra = msg.extra || {}; msg.extra.nekotool_ver = key; } catch (_) {}
+    } catch (e) {
+        console.warn('[worldsim] 记录世界书版本失败', e);
+    }
+}
+
+/**
+ * 删楼回退：拿当前聊天里还在的消息和版本表对账。
+ * 最早一条「版本表里有、聊天里已经没有」的回复，就是被删掉的最早一层；
+ * 把它的 diff 逆回去，并把那一层之后的版本全部丢掉。
+ */
+async function rollbackDeletedVersion() {
+    const ctx = stBridge.getContext();
+    const v = readVersions();
+    if (!v || !v.book || !v.entries.length) return false;
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    const alive = new Set();
+    for (const m of chat) if (m && m.send_date) alive.add(String(m.send_date));
+    const idx = v.entries.findIndex(x => x && x.sendDate && !alive.has(String(x.sendDate)));
+    if (idx < 0) return false;
+    const target = v.entries[idx];
+    if (!(await stBridge.bookExists(v.book))) return false;
+    const book = await stBridge.loadWorldInfoAsync(v.book, true);
+    if (!book || !book.entries) return false;
+    applyBookDiffInPlace(book, target.diff);
+    await stBridge._writeBook(v.book, book);
+    if (target.clockBefore !== undefined) {
+        setSlotClock(v.book, target.clockBefore || null);
+        try { window.dispatchEvent(new CustomEvent('nekotool:clock-changed')); } catch (_) {}
+    }
+    const jump = coreSettings.get('worldsim').clockJump;
+    if (jump && jump.book === v.book) {
+        coreSettings.set('worldsim', { clockJump: null });
+        try { window.dispatchEvent(new CustomEvent('nekotool:clock-jump')); } catch (_) {}
+    }
+    v.entries = v.entries.slice(0, idx);
+    saveVersions(v.entries.length ? v : null);
+    lastAppliedUpdate = null;
+    persistUndo(null);
+    console.log('[worldsim] 已回滚到被删楼之前（第 ' + (target.layer || '?') + ' 层）');
+    return true;
+}
+
 function cloneBook(book) {
     try {
         return JSON.parse(JSON.stringify(book));
@@ -808,6 +982,7 @@ async function restoreLastApplied(reason) {
         console.log('[worldsim] 已回滚上一次追踪更新（' + reason + '）');
         lastAppliedUpdate = null;
         persistUndo(null);
+        pruneDeadTailVersions();
         return true;
     } catch (e) {
         console.warn('[worldsim] 回滚失败', e);
@@ -2391,18 +2566,22 @@ registry.register({
                 const t = typeof type === 'string' ? type : (type && type.type);
                 lastGenerationType = t || '';
                 if (t === 'regenerate' || t === 'swipe') {
+                    dropVersionForLastReply();
                     restoreLastApplied('重新生成');
                 }
             });
         }
 
-        // 删除最后一条 AI 消息：同样回滚它带来的更新（刷新后快照从聊天 metadata 读回）
+        // 删楼：先按逐楼版本回滚（删多楼、删中间楼也认得出）；没有版本记录时退回单层快照
         if (ctx.eventSource && ctx.eventTypes?.MESSAGE_DELETED) {
             ctx.eventSource.on(ctx.eventTypes.MESSAGE_DELETED, (id) => {
-                if (!lastAppliedUpdate) lastAppliedUpdate = readUndo();
-                if (lastAppliedUpdate && Number(id) === lastAppliedUpdate.mesId) {
-                    restoreLastApplied('消息被删除');
-                }
+                (async () => {
+                    if (await rollbackDeletedVersion()) return;
+                    if (!lastAppliedUpdate) lastAppliedUpdate = readUndo();
+                    if (lastAppliedUpdate && Number(id) === lastAppliedUpdate.mesId) {
+                        await restoreLastApplied('消息被删除');
+                    }
+                })().catch(e => console.warn('[worldsim] 删楼回滚失败', e));
             });
         }
     },
@@ -2503,6 +2682,7 @@ registry.register({
             console.warn('[worldsim] 上一次结算超过 8 秒仍未完成，本次跳过');
             return;
         }
+        let pendingVersion = null;
         this._settling = true;
         try {
 
@@ -2555,6 +2735,13 @@ registry.register({
         };
         // 同时写进聊天 metadata：刷新页面之后还能靠这份快照回滚
         persistUndo(lastAppliedUpdate);
+        // 这一楼的增量版本（删楼时按楼层回退用）
+        pendingVersion = {
+            bookName: currentLorebook,
+            replyLayer,
+            chatId: stBridge.getContext().chatId ?? null,
+            preBook: lastAppliedUpdate.pre,
+        };
 
         // 状态栏 → 时钟（只存设置，供 TOOL 菜单显示和跳跃检测）
         const clockNow = (await applyClock(currentLorebook, captured, replyLayer)) || getSlotClock(currentLorebook);
@@ -2754,6 +2941,10 @@ registry.register({
         } finally {
             // 一轮结束统一落盘（只写一次）
             await stBridge.commitBatch();
+            if (pendingVersion) {
+                try { await recordBookVersion(pendingVersion); }
+                catch (e) { console.warn('[worldsim] 记录世界书版本失败', e); }
+            }
             this._settling = false;
         }
     },
