@@ -16,6 +16,11 @@ export class StreamGate {
         // 以前是把 <tag> 连同正文原样吐回正文，表现就是标签漏出来。
         this.releaseOnOverflow = options.releaseOnOverflow === true;
         this.skipUntil = null;
+        // 兜底：模型偶尔把 <ws_summary> 写成 [[NT_SUMMARY]] 这种方括号形态，
+        // 不是登记过的尖括号标签就漏进正文、世界书也收不到。
+        // 这里把它当同名的 ws 标签抓，抓到行尾（一行）为止。
+        this.bracketHold = null;
+        this.bracketSkipNewline = false;
     }
 
     feed(chunk) {
@@ -34,6 +39,37 @@ export class StreamGate {
                 out += this.buf.slice(0, idx + closer.length);
                 this.buf = this.buf.slice(idx + closer.length);
                 this.skipUntil = null;
+                continue;
+            }
+            if (this.bracketHold) {
+                // 标签后面紧跟的换行（内容写在下一行时）不算内容，先跳过。
+                // 要跨块处理：一块一块喂进来时，换行可能落在下一块的开头。
+                if (this.bracketSkipNewline) {
+                    if (!this.buf) return out;
+                    if (this.buf[0] === '\r') {
+                        if (this.buf.length < 2) return out;
+                        this.buf = this.buf[1] === '\n' ? this.buf.slice(2) : this.buf.slice(1);
+                    } else if (this.buf[0] === '\n') {
+                        this.buf = this.buf.slice(1);
+                    }
+                    this.bracketSkipNewline = false;
+                    if (!this.buf) return out;
+                }
+                const nl = this.buf.indexOf('\n');
+                if (nl === -1) {
+                    // 这一行还没完，先收进捕获，下一块接着攒。
+                    // 末尾单个 \r 留到下一块，免得把 CRLF 的 \r 吃进总结里。
+                    let tail = '';
+                    let take = this.buf;
+                    if (take.endsWith('\r')) { tail = '\r'; take = take.slice(0, -1); }
+                    this.captured[this.bracketHold] = (this.captured[this.bracketHold] || '') + take;
+                    this.buf = tail;
+                    return out;
+                }
+                // 方括号没有闭合标签，吃到本行末尾为止；后面的正文原样放行。
+                this.captured[this.bracketHold] = (this.captured[this.bracketHold] || '') + this.buf.slice(0, nl).replace(/\r$/, '');
+                this.buf = this.buf.slice(nl + 1);
+                this.bracketHold = null;
                 continue;
             }
             if (this.hold) {
@@ -80,19 +116,35 @@ export class StreamGate {
                 if (found && (best === -1 || found.index < best)) { best = found.index; tag = m.tag; }
             }
             const cot = /<(COT|cot|THINK|thinking|thought)>/.exec(this.buf);
-            if (cot && (best === -1 || cot.index < best)) {
+            // 兜底：方括号形态的总结/更新/预览标签。[[NT_STATUS]] 不碰，它本来就是显示用的标记。
+            const bm = /\[\[\s*NT_(SUMMARY|BIG_SUMMARY|UPDATE|PREVIEW)\s*\]\]/i.exec(this.buf);
+            let kind = best === -1 ? null : 'tag';
+            let pos = best;
+            if (cot && (pos === -1 || cot.index < pos)) { kind = 'cot'; pos = cot.index; }
+            if (bm && (pos === -1 || bm.index < pos)) { kind = 'bracket'; pos = bm.index; }
+
+            if (kind === 'cot') {
                 out += this.buf.slice(0, cot.index + cot[0].length);
                 this.buf = this.buf.slice(cot.index + cot[0].length);
                 this.skipUntil = '</' + cot[1] + '>';
                 continue;
             }
-            if (best === -1) {
+            if (kind === 'bracket') {
+                out += this.buf.slice(0, bm.index);
+                this.buf = this.buf.slice(bm.index + bm[0].length);
+                // 模型偶尔把内容写在下一行：紧跟的换行交给 bracketHold 分支跳过
+                this.bracketHold = 'ws_' + bm[1].toLowerCase();
+                this.bracketSkipNewline = true;
+                continue;
+            }
+            if (kind === null) {
                 if (!this.tags.length) {
                     out += this.buf;
                     this.buf = '';
                     return out;
                 }
-                const keep = Math.min(this.buf.length, this.maxTagLen + 1);
+                // 也要给方括号标签留够尾巴，别让它被切在块边界上漏出去
+                const keep = Math.min(this.buf.length, Math.max(this.maxTagLen + 1, 24));
                 out += this.buf.slice(0, this.buf.length - keep);
                 this.buf = this.buf.slice(this.buf.length - keep);
                 return out;
@@ -110,6 +162,12 @@ export class StreamGate {
             const rest = this.buf;
             this.buf = '';
             return rest;
+        }
+        if (this.bracketHold) {
+            this.captured[this.bracketHold] = (this.captured[this.bracketHold] || '') + this.buf;
+            this.buf = '';
+            this.bracketHold = null;
+            return '';
         }
         if (this.hold) {
             this.captured[this.hold] = (this.captured[this.hold] || '') + this.buf;

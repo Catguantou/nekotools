@@ -145,9 +145,22 @@ export function dedupeStatus(text) {
     return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/**
+ * 兜底：模型把总结标签写成 [[NT_SUMMARY]] / [[NT_BIG_SUMMARY]] 这种方括号形态时，
+ * 别让它露在正文里。思考块里的示例不动；只摘掉这一行，后面的正文原样保留。
+ */
+export function stripLeakedNtSummary(text) {
+    const s = String(text ?? '');
+    if (!/\[\[\s*NT_(?:BIG_)?SUMMARY\s*\]\]/i.test(s)) return s;
+    const parts = s.split(/(<(?:COT|THINK|thinking|thought)>[\s\S]*?<\/(?:COT|THINK|thinking|thought)>)/gi);
+    return parts.map((seg, i) => (i % 2 ? seg : seg
+        .replace(/\n?[ \t]*\[\[\s*NT_(?:BIG_)?SUMMARY\s*\]\][^\n]*/gi, '')
+        .replace(/\n{3,}/g, '\n\n'))).join('').trim();
+}
+
 /** 把正文里的「 | 」还原成空行；表格、日程这类本来就该有竖线的不动 */
 export function fixPipes(text) {
-    return dedupeStatus(fixPipesCore(text));
+    return dedupeStatus(stripLeakedNtSummary(fixPipesCore(text)));
 }
 
 function fixPipesCore(text) {
