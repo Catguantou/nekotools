@@ -2784,6 +2784,7 @@ registry.register({
         // 兜底轮询：玩家在扩展初始化 30 秒后才点进角色卡时，CHAT_CHANGED 不一定补建世界书
         let lastPolledChar = '';
         setInterval(async () => {
+            if (document.hidden) return;
             if (!settings.enabled) return;
             try {
                 const char = stBridge.getCurrentCharacter();
@@ -2797,7 +2798,7 @@ registry.register({
             } catch (e) {
                 console.warn('[worldsim] 角色切换补建追踪书失败', e);
             }
-        }, 3000);
+        }, 5000);
 
         // 换角色/换会话时，追踪库要跟着换，并保证它处于全局激活状态
         const ctx = stBridge.getContext();

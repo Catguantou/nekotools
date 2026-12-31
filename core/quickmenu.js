@@ -4572,10 +4572,11 @@ export function mountQuickMenu() {
         };
         if (!bindStMessageAutoRefresh()) setTimeout(bindStMessageAutoRefresh, 1500);
         setInterval(() => {
+            if (document.hidden) return;
             if (!ensureButton()) return;
             if (!$(POP_ID)) buildPop();
             ensureFloatButton();
             updateJumpUi();
-        }, 3000);
+        }, 5000);
     }
 }

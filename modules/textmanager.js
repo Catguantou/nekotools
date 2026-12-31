@@ -818,10 +818,20 @@ registry.register({
         // 最后一层网：事件一个都没来的时候（后台标签回过神、流被掐断）也要收住。
         // 只盯最后三层，生成中一个字都不碰，手机上不心疼也不闪。
         setInterval(() => {
+            if (document.hidden) return;
             pumpSlop();
             if (isStGenerating()) return;
-            const nodes = document.querySelectorAll('#chat .mes');
-            for (const mes of [...nodes].slice(-3)) {
+            // 2026-12-31 21:18 只看聊天末尾三层，不再每次把几百层 DOM 全查一遍
+            const chatEl = document.getElementById('chat');
+            if (!chatEl) return;
+            const last3 = [];
+            let el = chatEl.lastElementChild;
+            while (el && last3.length < 3) {
+                if (el.classList && el.classList.contains('mes')) last3.push(el);
+                el = el.previousElementSibling;
+            }
+            if (!last3.length) last3.push(...[...chatEl.querySelectorAll('.mes')].slice(-3));
+            for (const mes of last3) {
                 if (!mes || mes.querySelector('.ws-status-bar')) continue;
                 if (!String(mes.textContent || '').includes(NT_STATUS_MARKER)) continue;
                 try { upgradeStatusBars(mes); } catch { /* 这一下没吃到，下一轮再说 */ }
