@@ -497,9 +497,17 @@ function getSlopRegex() {
 }
 
 /** ST 的 isGenerating 是 script.js 的导出，不在 getContext 上；用停止按钮判断正在流式生成 */
+let _genCheckAt = 0;
+let _genCheckVal = false;
 function isStGenerating() {
+    // 2026-12-31 21:14 流式时每个 token 都会走这里；getComputedStyle 会催一次样式计算，
+    // 一百二十毫秒内复用上一次结果，停止按钮的判断最多晚这一眨眼。
+    const now = Date.now();
+    if (now - _genCheckAt < 120) return _genCheckVal;
+    _genCheckAt = now;
     const stop = document.getElementById('mes_stop');
-    return Boolean(stop && getComputedStyle(stop).display !== 'none');
+    _genCheckVal = Boolean(stop && getComputedStyle(stop).display !== 'none');
+    return _genCheckVal;
 }
 
 /**
@@ -541,14 +549,14 @@ export function hideSlopInMessage(mesEl) {    if (tmSettings.hideSlopVisual !== 
     for (const node of nodes) {
         const text = node.nodeValue;
         re.lastIndex = 0;
-        if (!re.test(text)) continue;
+        // 2026-12-31 21:14 只跑一遍 exec：旧写法每个节点先 test 扫一遍再 exec 扫一遍，双倍
+        let m = re.exec(text);
+        if (m === null) continue;
 
         const frag = document.createDocumentFragment();
         let last = 0;
-        let m;
-        re.lastIndex = 0;
-        while ((m = re.exec(text)) !== null) {
-            if (m[0] === '') { re.lastIndex++; continue; }
+        while (m !== null) {
+            if (m[0] === '') { re.lastIndex++; m = re.exec(text); continue; }
             if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
             const span = document.createElement('span');
             span.className = SLOP_HIDDEN_CLASS;
@@ -556,6 +564,7 @@ export function hideSlopInMessage(mesEl) {    if (tmSettings.hideSlopVisual !== 
             frag.appendChild(span);
             last = m.index + m[0].length;
             hits++;
+            m = re.exec(text);
         }
         if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
         node.parentNode.replaceChild(frag, node);
