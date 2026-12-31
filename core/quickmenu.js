@@ -4306,7 +4306,7 @@ function buildPop() {
 
     const menuGroups = [
         {
-            key: 'user', label: '用户信息', icon: '◈', hint: '基础 / 经营 / 组织 / 文娱',
+            key: 'user', label: '用户信息', hint: '基础 / 经营 / 组织 / 文娱',
             children: [
                 { key: 'player', label: '基础信息', hint: '档案 / 声望 / 状态' },
                 { key: 'economy', label: '经营资产', hint: '账户 / 股票 / 店铺 / 产业' },
@@ -4315,7 +4315,7 @@ function buildPop() {
             ],
         },
         {
-            key: 'world', label: '世界信息', icon: '◎', hint: '时钟 / 地图 / 新闻 / 日志 / 灾变',
+            key: 'world', label: '世界信息', hint: '时钟 / 地图 / 新闻 / 日志 / 灾变',
             children: [
                 { key: 'clock', label: '世界时钟', hint: '时间 / 地点 / 天气' },
                 { key: 'map', label: '地图', hint: '区域 / 城市 / 小地点' },
@@ -4325,16 +4325,16 @@ function buildPop() {
             ],
         },
         {
-            key: 'plot', label: '剧情信息', icon: '❖', hint: '剧情推演 / 可办事项 / 剧情设置',
+            key: 'plot', label: '剧情信息', hint: '剧情推演 / 可办事项 / 剧情设置',
             children: [
                 { key: 'preview', label: '剧情推演', hint: '行动推演 / 难度风险' },
                 { key: 'quests', label: '可办事项', hint: '主线 / 支线 / 附近新鲜事' },
                 { key: 'plotSettings', label: '剧情设置', hint: '难度 / 剧情规则（后续扩展）' },
             ],
         },
-        { key: 'roster', label: '角色管理', icon: '☰', hint: '档案 / 当下 / 幕后 / 认知 / 关系', action: 'roster' },
+        { key: 'roster', label: '角色管理', hint: '档案 / 当下 / 幕后 / 认知 / 关系', action: 'roster' },
         {
-            key: 'settings', label: '设置', icon: '⚙', hint: '快捷行动 / 更新 / 存档 / 手修',
+            key: 'settings', label: '设置', hint: '快捷行动 / 更新 / 存档 / 手修',
             children: [
                 { key: 'action', label: '快捷行动', hint: '找谁 / 做什么 / 去哪' },
                 { key: 'refresh', label: '请求更新', hint: '按角色/类别静默更新' },
@@ -4384,10 +4384,6 @@ function buildPop() {
         row.type = 'button';
         row.className = 'nt-quick-item';
         row.dataset.key = item.key || '';
-        const icon = document.createElement('span');
-        icon.className = 'nt-quick-item-icon';
-        icon.textContent = item.icon || '·';
-        row.appendChild(icon);
         const label = document.createElement('span');
         label.className = 'nt-quick-item-label';
         label.textContent = item.label;
