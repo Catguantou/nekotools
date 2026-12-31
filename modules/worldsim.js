@@ -943,7 +943,12 @@ async function applyVersionRollback(v, idx) {
     if (!target || !(await stBridge.bookExists(v.book))) return false;
     const book = await stBridge.loadWorldInfoAsync(v.book, true);
     if (!book || !book.entries) return false;
-    applyBookDiffInPlace(book, target.diff);
+    // 2026-12-31 20:57：一次删掉好几层时，旧代码只逆回最早那一层的 diff，
+    // 后面几层的改动还留在世界书里，看着就是「回退不干净」。从最后一层往前逐条逆。
+    for (let i = v.entries.length - 1; i >= idx; i--) {
+        const e = v.entries[i];
+        if (e && Array.isArray(e.diff)) applyBookDiffInPlace(book, e.diff);
+    }
     await stBridge._writeBook(v.book, book);
     if (target.clockBefore !== undefined) {
         setSlotClock(v.book, target.clockBefore || null);
