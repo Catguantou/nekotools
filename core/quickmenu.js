@@ -933,6 +933,7 @@ async function showRosterModal(preselectName = '') {
     let rosterQuery = '';
     let rosterFilter = 'all';
     let renderSeq = 0;
+    const charContentCache = new Map();
     let clockNow = readClock();
     let mapData = await readMap(book);
 
@@ -965,6 +966,7 @@ async function showRosterModal(preselectName = '') {
         clockNow = readClock();
         mapData = await readMap(book);
         updateHeader();
+        charContentCache.clear();
         list = await readRoster(book);
         if (!selected || !list.some(x => x.name === selected)) selected = list[0] ? list[0].name : '';
         if (preselectName && list.some(x => x.name === preselectName)) selected = preselectName;
@@ -1175,7 +1177,11 @@ async function showRosterModal(preselectName = '') {
             return;
         }
 
-        const model = await readCharacterEntry(book, item.name);
+        let model = charContentCache.get(item.name);
+        if (model === undefined) {
+            model = await readCharacterEntry(book, item.name);
+            charContentCache.set(item.name, model);
+        }
         if (seq !== renderSeq) return;
 
         const title = document.createElement('div');
@@ -1246,6 +1252,7 @@ async function showRosterModal(preselectName = '') {
             save.textContent = '保存';
             save.addEventListener('click', async () => {
                 await saveCharacterEntry(book, item.name, ta.value);
+                charContentCache.clear();
                 toast('角色档案已保存', 'success');
                 editing = false;
                 renderDetail();
