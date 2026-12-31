@@ -5926,17 +5926,3 @@ body {
 #send_form #form_sheld.isExecutingCommandsFromChatInput.script_paused #rightSendForm > div.stscript_continue {
     display: flex !important;
 }
-
-/* 2026-12-31 21:18 悬浮菜单整体整理：字放大、行放送、分组更清楚 */
-#nt-quick-pop .nt-quick-pop-head { padding: 2px 4px 10px; }
-#nt-quick-pop .nt-quick-pop-title { font-size: 13px; letter-spacing: 1.5px; }
-#nt-quick-pop .nt-quick-status-tag { padding: 4px 7px; font-size: 9px; }
-#nt-quick-pop .nt-quick-status-collapse { padding: 4px 8px; font-size: 10px; }
-#nt-quick-pop .nt-quick-pop-list { gap: 4px; }
-#nt-quick-pop .nt-quick-group { margin-top: 10px; padding: 8px 4px 4px; font-size: 10.5px; letter-spacing: 1.2px; }
-#nt-quick-pop .nt-quick-item { padding: 9px 10px; min-height: 44px; border-radius: 6px; column-gap: 10px; }
-#nt-quick-pop .nt-quick-item-label { font-size: 13.5px; line-height: 1.35; }
-#nt-quick-pop .nt-quick-item-hint { font-size: 10.5px; line-height: 1.35; }
-#nt-quick-pop .nt-quick-item-icon { font-size: 13px; opacity: 0.78; }
-#nt-quick-pop .nt-quick-back { padding: 9px 10px; border-bottom: 1px solid var(--ntq-line); border-radius: 6px 6px 0 0; margin-bottom: 2px; font-size: 12px; }
-#nt-quick-pop .nt-quick-jump { font-size: 11px; }
