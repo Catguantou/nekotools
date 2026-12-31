@@ -14,6 +14,7 @@ import {
     normalizePlayerProfile, mergePlayerProfile, formatPlayerSummary, formatIndexHeader,
     formatReputationContent, parseReputationContent, normalizeReputationLevel,
 } from '../core/worldfmt.js';
+import { lineOps, undoLineOps } from '../core/bookdelta.js';
 
 const defaultSettings = {
     enabled: true,
@@ -820,6 +821,16 @@ export function buildBookDiff(preBook, postBook) {
     for (const [c, e] of pre) {
         const n = post.get(c);
         if (!n || n.content !== e.content || n.disable !== e.disable || n.constant !== e.constant) {
+            // 正文变了：只存行级增量（before 里不带 content，回滚时拿当前正文反推）
+            if (n && n.content !== e.content) {
+                const ops = lineOps(e.content || '', n.content || '');
+                if (ops) {
+                    const before = JSON.parse(JSON.stringify(e));
+                    delete before.content;
+                    diff.push({ comment: c, before, contentOps: ops });
+                    continue;
+                }
+            }
             diff.push({ comment: c, before: JSON.parse(JSON.stringify(e)) });
         }
     }
@@ -838,6 +849,11 @@ export function applyBookDiffInPlace(book, diff) {
         }
         if (item.before) {
             const copy = JSON.parse(JSON.stringify(item.before));
+            if (Array.isArray(item.contentOps)) {
+                // 新格式：before 里没存正文，拿当前正文把这一层的改动反推回去
+                if (!cur) continue;
+                copy.content = undoLineOps(cur.content || '', item.contentOps);
+            }
             if (curKey !== null) book.entries[curKey] = copy;
             else {
                 let uid = String(copy.uid || (Date.now().toString() + Math.floor(Math.random() * 1000)));
