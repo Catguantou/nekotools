@@ -513,8 +513,17 @@ export function hideSlopInMessage(mesEl) {    if (tmSettings.hideSlopVisual !== 
     const re = getSlopRegex();
     if (!re) return 0;
 
-    const len = String(textEl.textContent.length);
-    if (textEl.dataset.ntSlopLen === len) return 0;
+    // 2026-12-31 21:02 缓存键改用聊天数据里这条消息的长度：O(1)，
+    // 老写法每次都要读 textContent 把整段文字算一遍长度，全楼扫时很费。
+    let cacheKey = '';
+    try {
+        const mesId = Number(mesEl?.getAttribute?.('mesid'));
+        const chat = stBridge.getContext().chat || [];
+        const msg = Number.isInteger(mesId) ? chat[mesId] : null;
+        if (msg && typeof msg.mes === 'string') cacheKey = 'm' + msg.mes.length;
+    } catch (_) {}
+    if (!cacheKey) cacheKey = 't' + String(textEl.textContent.length);
+    if (textEl.dataset.ntSlopLen === cacheKey) return 0;
 
     const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
@@ -551,7 +560,7 @@ export function hideSlopInMessage(mesEl) {    if (tmSettings.hideSlopVisual !== 
         if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
         node.parentNode.replaceChild(frag, node);
     }
-    textEl.dataset.ntSlopLen = String(textEl.textContent.length);
+    textEl.dataset.ntSlopLen = cacheKey;
     return hits;
 }
 

@@ -1227,11 +1227,13 @@ export const stBridge = {
             el.classList.remove('nt-visual-hidden');
         });
         if (cutoff < 0) return;
-        for (let i = 0; i < cutoff; i++) {
-            if (ctx.chat[i]?.extra?.nekotool_favorite) continue;
-            const el = chatEl.querySelector(`.mes[mesid="${i}"]`);
-            if (el) el.classList.add('nt-visual-hidden');
-        }
+        // 2026-12-31 21:02 一次取全部楼层再按 mesid 判断，别为每一层单独 querySelector 重扫整棵树
+        chatEl.querySelectorAll('.mes').forEach(el => {
+            const id = Number(el.getAttribute('mesid'));
+            if (!Number.isInteger(id) || id < 0 || id >= cutoff) return;
+            if (ctx.chat[id]?.extra?.nekotool_favorite) return;
+            el.classList.add('nt-visual-hidden');
+        });
     },
 
     /** 恢复全部视觉显示（不动数据层的 hidden） */
