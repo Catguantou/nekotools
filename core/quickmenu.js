@@ -4306,40 +4306,40 @@ function buildPop() {
 
     const menuGroups = [
         {
-            key: 'user', label: '用户信息', hint: '基础 / 经营 / 组织 / 文娱',
+            key: 'user', label: '用户信息', hint: '基础 · 经营 · 组织 · 文娱',
             children: [
                 { key: 'player', label: '基础信息', hint: '档案 / 声望 / 状态' },
-                { key: 'economy', label: '经营资产', hint: '账户 / 股票 / 店铺 / 产业' },
-                { key: 'faction', label: '组织势力', hint: '玩家势力 / 人员 / 据点' },
-                { key: 'culture', label: '文娱创作', hint: '作品 / 评论 / 榜单 / 奖项' },
+                { key: 'economy', label: '经营资产', hint: '账户 / 股票 / 店铺' },
+                { key: 'faction', label: '组织势力', hint: '势力 / 人员 / 据点' },
+                { key: 'culture', label: '文娱创作', hint: '作品 / 榜单 / 奖项' },
             ],
         },
         {
-            key: 'world', label: '世界信息', hint: '时钟 / 地图 / 新闻 / 日志 / 灾变',
+            key: 'world', label: '世界信息', hint: '时钟 · 地图 · 新闻 · 日志',
             children: [
                 { key: 'clock', label: '世界时钟', hint: '时间 / 地点 / 天气' },
                 { key: 'map', label: '地图', hint: '区域 / 城市 / 小地点' },
-                { key: 'news', label: '新闻日报', hint: '每游戏日更新 / 最多6条' },
-                { key: 'log', label: '世界日志', hint: '最近的角色 / 世界 / 支线变化' },
-                { key: 'disaster', label: '世界灾变', hint: '当前天灾 / 阶段 / 日志' },
+                { key: 'news', label: '新闻日报', hint: '每日新闻 / 最多六条' },
+                { key: 'log', label: '世界日志', hint: '角色 / 世界 / 支线' },
+                { key: 'disaster', label: '世界灾变', hint: '天灾 / 阶段 / 记录' },
             ],
         },
         {
-            key: 'plot', label: '剧情信息', hint: '剧情推演 / 可办事项 / 剧情设置',
+            key: 'plot', label: '剧情信息', hint: '推演 · 事项 · 规则',
             children: [
-                { key: 'preview', label: '剧情推演', hint: '行动推演 / 难度风险' },
-                { key: 'quests', label: '可办事项', hint: '主线 / 支线 / 附近新鲜事' },
-                { key: 'plotSettings', label: '剧情设置', hint: '难度 / 剧情规则（后续扩展）' },
+                { key: 'preview', label: '剧情推演', hint: '行动 / 难度 / 风险' },
+                { key: 'quests', label: '可办事项', hint: '主线 / 支线 / 周边' },
+                { key: 'plotSettings', label: '剧情设置', hint: '难度 / 规则 / 扩展' },
             ],
         },
-        { key: 'roster', label: '角色管理', hint: '档案 / 当下 / 幕后 / 认知 / 关系', action: 'roster' },
+        { key: 'roster', label: '角色管理', hint: '档案 · 当下 · 认知 · 关系', action: 'roster' },
         {
-            key: 'settings', label: '设置', hint: '快捷行动 / 更新 / 存档 / 手修',
+            key: 'settings', label: '设置', hint: '行动 · 更新 · 存档 · 手修',
             children: [
-                { key: 'action', label: '快捷行动', hint: '找谁 / 做什么 / 去哪' },
-                { key: 'refresh', label: '请求更新', hint: '按角色/类别静默更新' },
-                { key: 'slots', label: '存档', hint: '新建 / 切换 / 存读档' },
-                { key: 'edit', label: '手动修改', hint: '直接编辑追踪书条目' },
+                { key: 'action', label: '快捷行动', hint: '找人 / 做事 / 去处' },
+                { key: 'refresh', label: '请求更新', hint: '按角色 / 按类别' },
+                { key: 'slots', label: '存档', hint: '新建 / 切换 / 存读' },
+                { key: 'edit', label: '手动修改', hint: '直接编辑条目' },
             ],
         },
     ];
@@ -4353,7 +4353,7 @@ function buildPop() {
                     : c.key === 'faction' ? mcfg.enableFaction !== false
                         : c.key === 'culture' ? mcfg.enableCulture !== false
                             : true);
-            ugroup.hint = ugroup.children.map(c => c.label).join(' / ');
+            ugroup.hint = ugroup.children.map(c => c.label.slice(0, 2)).join(' · ');
         }
     } catch (err) { console.warn('[nekotools] 过滤用户信息菜单失败', err); }
 

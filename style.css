@@ -5926,3 +5926,9 @@ body {
 #send_form #form_sheld.isExecutingCommandsFromChatInput.script_paused #rightSendForm > div.stscript_continue {
     display: flex !important;
 }
+
+/* 2026-12-31 21:23 细条内精修：说明单行省略、悬停左侧亮线、返回行分隔 */
+#nt-quick-pop .nt-quick-item-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#nt-quick-pop .nt-quick-item { border-left: 2px solid transparent; }
+#nt-quick-pop .nt-quick-item:hover { border-left-color: var(--ntq-blue); }
+#nt-quick-pop .nt-quick-back { padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--ntq-line); border-radius: 0; }
