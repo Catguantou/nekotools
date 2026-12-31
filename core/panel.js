@@ -875,7 +875,6 @@ export function mountPanel() {
             if (window.toastr) toastr.warning('先设置「视觉屏蔽保留」大于 0');
             return;
         }
-        stBridge.releaseVisualRestoreHold?.();
         stBridge.applyVisualKeep();
         if (window.toastr) toastr.success('已重新进入视觉屏蔽');
     };
