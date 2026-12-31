@@ -147,6 +147,8 @@ export function parseWsUpdate(raw) {
     if (!s || s.startsWith('{')) return null; // JSON 走老路
 
     const blocks = [];
+    const loose = {};
+    let looseKey = '';
     let cur = null;
     const flush = () => { if (cur) { blocks.push(cur); cur = null; } };
     for (let rawLine of s.split(/\r?\n/)) {
@@ -155,17 +157,26 @@ export function parseWsUpdate(raw) {
         line = line.replace(/^(?:[-*•·]\s+|\d+[.、)]\s*)/, '').trim();
         if (!line) continue;
         const h = matchHeader(line);
-        if (h) { flush(); cur = h; continue; }
+        if (h) { flush(); cur = h; looseKey = ''; continue; }
         const f = matchField(line);
-        if (f) { if (cur) cur.fields.push(f); continue; }
+        if (f) {
+            if (cur) cur.fields.push(f);
+            else if (/^(summary|bigsummary|big_summary|小总结|大总结)$/i.test(f.key)) {
+                looseKey = /^(bigsummary|big_summary|大总结)$/i.test(f.key) ? 'bigSummary' : 'summary';
+                loose[looseKey] = f.value;
+            }
+            continue;
+        }
         if (cur && cur.fields.length) {
             const last = cur.fields[cur.fields.length - 1];
             last.value = (last.value ? last.value + '\n' : '') + line;
+        } else if (looseKey) {
+            loose[looseKey] = (loose[looseKey] ? loose[looseKey] + '\n' : '') + line;
         }
     }
     flush();
 
-    const data = {};
+    const data = { ...loose };
     for (const b of blocks) {
         try {
             apply(b);

@@ -31,6 +31,7 @@ import { refreshChar } from './worldindex.js';
 import { readMain, readQuests, readQuestHistory, clampProgress, saveMain, saveQuests } from './worldquest.js';
 import { generateQuiet, getEventSource, getEventTypes } from './st_api.js';
 import { applyRefreshData, buildRefreshContract, refreshIndexHeader, setDifficulty, bigSummaryDue } from '../modules/worldsim.js';
+import { parseWsUpdate } from './wsdsl.js';
 import { disasterTemplates, startDisaster, endDisaster, readDisaster } from '../modules/worldstate.js';
 import { buildEconomyPanel } from '../modules/economy.js';
 import { buildCulturePanel } from '../modules/culture.js';
@@ -2719,21 +2720,21 @@ async function buildAutoRefreshPrompt(book) {
     if (gaps.length) blocks.push(`【程序检查到的缺口】\n${gaps.map(g => `- ${g}`).join('\n')}\n本轮优先补这些结构缺口；没有合理内容也不要硬编。`);
     const schema = [];
     if (wsCfg.enableChars !== false) {
-        schema.push(`"chars": {"角色名": {"性别":"...","外貌":"...","位置":"地图小地点名","人际关系":{"${userCharName}":"亲近：原因"},"状态":"...","后台运行":"A→B→C","长期目标":"...","近期打算":"...","关键记忆":["..."],"特殊变化":"...","关键词":["昵称","姓氏","名字","Mr. Smith","王先生"]}}`);
+        schema.push('c 角色名 (后接 位置=… / 状态=… / 已知+=… 等字段行)');
     }
-    if (wsCfg.enableWorld !== false) schema.push('"world": {"国家":{"名称":"方位｜类型｜政体｜领袖｜经济｜军事｜外交关系｜文化｜当前动向"},"势力":{"名称":"类型｜目标｜资源｜与主角关系｜当前动作"},"新闻日报":{"标题":"事件｜影响｜来源"}}');
-    if (wsCfg.enableMap !== false) schema.push('"map": {"regions":{"名称":"方位｜类型｜一句话"},"cities":{"区域名":{"城市名":"方位｜类型｜一句话"}},"sites":{"城市名":{"地点名":"方位｜类型｜出口：A、B｜路程：A=1天、B=10分钟｜可交互：...｜常驻：..."}}}');
+    if (wsCfg.enableWorld !== false) schema.push('w 国家|名称=… / w 势力|名称=… / w 新闻|标题=…');
+    if (wsCfg.enableMap !== false) schema.push('m 区域|名=… / m 城市|区域|城市名=… / m 地点|城市|地点名=…');
     if (wsCfg.enableQuests !== false) {
-        schema.push('"main": {"标题":"...","目标":"...","阶段":"...","进度":0-100,"失败代价":"...","下一步":"..."}');
-        schema.push('"quests": {"add": {"支线名":"类型｜目标｜状态｜期限(YYYY年MM月DD日/无)｜失败条件｜钩子｜地点｜下一步"}, "del":["支线名"]}');
+        schema.push('main (块：标题/目标/阶段/进度/失败代价/下一步)');
+        schema.push('q+ 支线名=类型｜目标｜状态｜期限｜失败条件｜钩子｜地点｜下一步 / q- 支线名');
     }
-    if (wsCfg.enableItems !== false) schema.push('"items": {"add": {"道具名": {"描述":"[类别] 描述","关键词":["具体词1","具体词2"]}}, "del":["道具名"]}');
-    if (wsCfg.enableForeshadow !== false) schema.push('"foreshadow": {"add": {"伏笔名": {"描述":"[线索 | 指向] 描述","关键词":["具体词1","具体词2"]}}, "del":["伏笔名"]}');
-    if (wsCfg.enablePlot !== false) schema.push('"plot": {"add": {"计划名": {"描述":"[谁 | 做什么 | 状态] 描述","关键词":["具体词1","具体词2"]}}, "del":["计划名"]}');
-    if (wantSmallSummary) schema.push('"summary": "100字内，具体事件/承诺/道具/关系变化"');
-    if (wantBigSummary) schema.push('"bigSummary": "约2000 token，按时间顺序总结至此剧情，保留关键事件/关系变化/伏笔"');
-    if (wsCfg.enablePlayerPanel) schema.push('"player": {"名字":"","身份":"","钱":0,"道具":[{"名称","数量","位置","状态","备注"}],"删除道具":["名"],"资产":[{"名称","状态","产出","备注"}],"关系":[{"对象","标签","原因"}],"承诺":[{"谁","什么","期限","状态"}],"状态":[""],"移除状态":[""]}');
-    if (wsCfg.enableReputation) schema.push('"rep": {"成就":[["名称","原因","备注","谁知道"]],"名声":[["地区/势力","等级","原因"]]}');
+    if (wsCfg.enableItems !== false) schema.push('i+ 道具名 (描述=… / 关键词=…) / i- 道具名');
+    if (wsCfg.enableForeshadow !== false) schema.push('f+ 伏笔名 (描述=… / 关键词=…) / f- 伏笔名');
+    if (wsCfg.enablePlot !== false) schema.push('p+ 计划名 (描述=… / 关键词=…) / p- 计划名');
+    if (wantSmallSummary) schema.push('summary=100字内，具体事件/承诺/道具/关系变化');
+    if (wantBigSummary) schema.push('bigSummary=约2000 token，按时间顺序总结至此剧情，保留关键事件/关系变化/伏笔');
+    if (wsCfg.enablePlayerPanel) schema.push('player (块：名字/身份/钱/道具/资产/关系/承诺/状态)');
+    if (wsCfg.enableReputation) schema.push('rep (块：成就=… / 名声=…)');
 
     const contract = buildRefreshContract({
         chars: wsCfg.enableChars !== false,
@@ -2760,7 +2761,7 @@ async function buildAutoRefreshPrompt(book) {
     const userLine = recordUserChar
         ? `用户角色「${userCharName}」也可以作为一条角色档案更新。`
         : `不要更新用户角色「${userCharName}」的角色档案。`;
-    return `你是 NEKOTOOL 的后台世界更新器。只输出一个 JSON 对象，不要正文、不要 markdown 代码块、不要解释。
+    return `你是 NEKOTOOL 的后台世界更新器。用行标签输出（块头一行，字段一行一个「字段=值」），不要正文、不要 markdown 代码块、不要解释。
 方式：补全当前状态（把缺的细节补全，不主动推进时间）。
 ${charLine}
 ${userLine}
@@ -2772,7 +2773,7 @@ ${schema.join('\n')}
 
 【默认契约】
 ${contract}
-要求：人物位置用地图小地点名；没有变化就留空对象；不要编造与当前数据冲突的内容。`;
+要求：人物位置用地图小地点名；没有变化就省略；不要编造与当前数据冲突的内容。`;
 }
 
 let autoRefreshRunning = false;
@@ -2874,10 +2875,15 @@ async function runAutoFullRefresh() {
                     }
                     raw = await generateRefreshApi(prompt, api, autoRefreshAbort.signal);
                     const text = String(raw || '');
-                    const a = text.indexOf('{');
-                    const b = text.lastIndexOf('}');
-                    if (a < 0 || b <= a) throw new Error('模型没有返回 JSON');
-                    data = JSON.parse(text.slice(a, b + 1));
+                    let parsed = null;
+                    try { parsed = parseWsUpdate(text); } catch (_) { parsed = null; }
+                    if (!parsed) {
+                        const a = text.indexOf('{');
+                        const b = text.lastIndexOf('}');
+                        if (a < 0 || b <= a) throw new Error('模型没有返回 JSON');
+                        parsed = JSON.parse(text.slice(a, b + 1));
+                    }
+                    data = parsed;
                     break;
                 } catch (e) {
                     if (autoRefreshStopRequested || e?.name === 'AbortError') break;
@@ -3408,20 +3414,20 @@ async function showRefreshModal(preselectName = '') {
         const schema = [];
         const userName = stBridge.getUserName() || '用户';
         const recordUserChar = settings.get('worldsim').recordUserCharacter === true;
-        if (doChars) schema.push(`"chars": {"角色名": {"性别":"...","外貌":"...","人际关系":{"${userName}":"亲近：原因"},"状态":"...","后台运行":"A→B→C","长期目标":"...","近期打算":"...","关键记忆":["..."],"特殊变化":"...","关键词":["昵称","姓氏","名字","Mr. Smith","王先生"]}}`);
-        if (selected.includes('world')) schema.push('"world": {"国家":{"名称":"方位｜类型｜政体｜领袖｜经济｜军事｜外交关系｜文化｜当前动向"},"势力":{"名称":"类型｜目标｜资源｜与主角关系｜当前动作"},"新闻日报":{"标题":"事件｜影响｜来源"}}');
-        if (selected.includes('map')) schema.push('"map": {"regions":{"名称":"方位｜类型｜一句话"},"cities":{"区域名":{"城市名":"方位｜类型｜一句话"}},"sites":{"城市名":{"地点名":"方位｜类型｜出口：A、B｜路程：A=1天、B=10分钟｜可交互：...｜常驻：..."}}}');
+        if (doChars) schema.push('c 角色名 (后接 位置=… / 状态=… / 已知+=… 等字段行)');
+        if (selected.includes('world')) schema.push('w 国家|名称=… / w 势力|名称=… / w 新闻|标题=…');
+        if (selected.includes('map')) schema.push('m 区域|名=… / m 城市|区域|城市名=… / m 地点|城市|地点名=…');
         if (selected.includes('quests')) {
-            schema.push('"main": {"标题":"...","目标":"...","阶段":"...","进度":0-100,"失败代价":"...","下一步":"..."}');
-            schema.push('"quests": {"add": {"支线名":"类型｜目标｜状态｜期限(YYYY年MM月DD日/无)｜失败条件｜钩子｜地点｜下一步"}, "del":["支线名"]}');
+            schema.push('main (块：标题/目标/阶段/进度/失败代价/下一步)');
+            schema.push('q+ 支线名=类型｜目标｜状态｜期限｜失败条件｜钩子｜地点｜下一步 / q- 支线名');
         }
-        if (selected.includes('items')) schema.push('"items": {"add": {"道具名": {"描述":"[类别] 描述","关键词":["具体词1","具体词2"]}}, "del":["道具名"]}');
-        if (selected.includes('foreshadow')) schema.push('"foreshadow": {"add": {"伏笔名": {"描述":"[线索 | 指向] 描述","关键词":["具体词1","具体词2"]}}, "del":["伏笔名"]}');
-        if (selected.includes('plot')) schema.push('"plot": {"add": {"计划名": {"描述":"[谁 | 做什么 | 状态] 描述","关键词":["具体词1","具体词2"]}}, "del":["计划名"]}');
-        if (selected.includes('summary')) schema.push('"summary": "100字内，具体事件/承诺/道具/关系变化"');
-        if (selected.includes('bigSummary')) schema.push('"bigSummary": "约2000 token，按时间顺序总结至此剧情，保留关键事件/关系变化/伏笔"');
-        if (selected.includes('player')) schema.push('"player": {"名字":"","身份":"","钱":0,"道具":[{"名称","数量","位置","状态","备注"}],"删除道具":["名"],"资产":[{"名称","状态","产出","备注"}],"关系":[{"对象","标签","原因"}],"承诺":[{"谁","什么","期限","状态"}],"状态":[""],"移除状态":[""]}');
-        if (selected.includes('rep')) schema.push('"rep": {"成就":[["名称","原因","备注","谁知道"]],"名声":[["地区/势力","等级","原因"]]}');
+        if (selected.includes('items')) schema.push('i+ 道具名 (描述=… / 关键词=…) / i- 道具名');
+        if (selected.includes('foreshadow')) schema.push('f+ 伏笔名 (描述=… / 关键词=…) / f- 伏笔名');
+        if (selected.includes('plot')) schema.push('p+ 计划名 (描述=… / 关键词=…) / p- 计划名');
+        if (selected.includes('summary')) schema.push('summary=100字内，具体事件/承诺/道具/关系变化');
+        if (selected.includes('bigSummary')) schema.push('bigSummary=约2000 token，按时间顺序总结至此剧情，保留关键事件/关系变化/伏笔');
+        if (selected.includes('player')) schema.push('player (块：名字/身份/钱/道具/资产/关系/承诺/状态)');
+        if (selected.includes('rep')) schema.push('rep (块：成就=… / 名声=…)');
 
         const contract = buildRefreshContract({
             chars: doChars,
@@ -3449,7 +3455,7 @@ async function showRefreshModal(preselectName = '') {
         const userLine = recordUserChar
             ? `用户角色「${userName}」也可以作为一条角色档案更新。`
             : `不要更新用户角色「${userName}」的角色档案。`;
-        const prompt = `你是 NEKOTOOL 的后台世界更新器。只输出一个 JSON 对象，不要正文、不要 markdown 代码块、不要解释。
+        const prompt = `你是 NEKOTOOL 的后台世界更新器。用行标签输出（块头一行，字段一行一个「字段=值」），不要正文、不要 markdown 代码块、不要解释。
 方式：${mode.value === 'advance' ? '推进到下一阶段（让时间/事件往前走，可新增支线与人物变化）' : '补全当前状态（把缺的细节补全，不主动推进时间）'}。
 ${charLine}
 ${userLine}
@@ -3461,7 +3467,7 @@ ${schema.join('\n')}
 
 【默认契约】
 ${contract}
-要求：人物位置用地图小地点名；没有变化就留空对象；不要编造与当前数据冲突的内容。
+要求：人物位置用地图小地点名；没有变化就省略；不要编造与当前数据冲突的内容。
 计划/伏笔/道具必须使用对象格式，并带 2–3 个「关键词」：2–6 字，必须是正文会原样出现的具体人名/地名/物件/动作；不要写“XX疑云、XX寻踪”这种标题式抽象词，也不要写句子碎片。`;
 
         try {
@@ -3483,10 +3489,14 @@ ${contract}
                 }
             }
             const text = String(raw || '');
-            const a = text.indexOf('{');
-            const b = text.lastIndexOf('}');
-            if (a < 0 || b <= a) throw new Error('模型没有返回 JSON');
-            const data = JSON.parse(text.slice(a, b + 1));
+            let data = null;
+            try { data = parseWsUpdate(text); } catch (_) { data = null; }
+            if (!data) {
+                const a = text.indexOf('{');
+                const b = text.lastIndexOf('}');
+                if (a < 0 || b <= a) throw new Error('模型没有返回 JSON');
+                data = JSON.parse(text.slice(a, b + 1));
+            }
             if (data.chars && typeof data.chars === 'object' && !Array.isArray(data.chars)) {
                 const filtered = {};
                 for (const name of effectiveChars) {
