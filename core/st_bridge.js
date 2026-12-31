@@ -13,6 +13,7 @@ import {
 } from './st_api.js';
 
 let visualScrollLock = false;
+let visualRestoreHold = false; // 点过「恢复视觉显示」后，后续的重新套用视觉屏蔽都跳过，直到点「重新进入视觉屏蔽」
 let visualGuardChat = null;
 
 function installVisualScrollGuard(chatEl) {
@@ -1219,6 +1220,12 @@ export const stBridge = {
         const chatEl = document.getElementById('chat');
         const ctx = this.getContext();
         if (!chatEl || !ctx || !ctx.chat) return;
+        if (visualRestoreHold) {
+            // 已经点过「恢复视觉显示」：等下次「重新进入视觉屏蔽」之前，不再把楼层盖回去
+            visualScrollLock = false;
+            chatEl.querySelectorAll('.mes.nt-visual-hidden').forEach(el => el.classList.remove('nt-visual-hidden'));
+            return;
+        }
         const keep = Number(settings.get('worldsim').visualHideKeep) || 0;
         const cutoff = keep > 0 ? this.cutoffIndexForVisualKeep(keep) : -1;
         visualScrollLock = cutoff >= 0;
@@ -1238,10 +1245,16 @@ export const stBridge = {
 
     /** 恢复全部视觉显示（不动数据层的 hidden） */
     showAllHiddenMessages() {
+        visualRestoreHold = true;
         visualScrollLock = false;
         const chatEl = document.getElementById('chat');
         if (chatEl) {
             chatEl.querySelectorAll('.mes.nt-visual-hidden').forEach(el => el.classList.remove('nt-visual-hidden'));
         }
+    },
+
+    /** 重新进入视觉屏蔽前清掉「已恢复」的保持状态 */
+    releaseVisualRestoreHold() {
+        visualRestoreHold = false;
     }
 };
