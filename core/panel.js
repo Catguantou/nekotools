@@ -185,11 +185,11 @@ export function mountPanel() {
                 <div class="nt-bg-grid"></div>
 
                 <div class="nt-tabs">
-                    <button class="nt-tab active" data-target="nt-pane-core"><span class="nt-tnum">01</span>概览</button>
-                    <button class="nt-tab" data-target="nt-pane-data"><span class="nt-tnum">02</span>世界模拟</button>
-                    <button class="nt-tab" data-target="nt-pane-lore"><span class="nt-tnum">03</span>世界书</button>
-                    <button class="nt-tab" data-target="nt-pane-text"><span class="nt-tnum">04</span>文本</button>
-                    <button class="nt-tab" data-target="nt-pane-settings"><span class="nt-tnum">05</span>设置</button>
+                    <button type="button" class="nt-tab active" data-target="nt-pane-core"><span class="nt-tnum">01</span>概览</button>
+                    <button type="button" class="nt-tab" data-target="nt-pane-data"><span class="nt-tnum">02</span>世界模拟</button>
+                    <button type="button" class="nt-tab" data-target="nt-pane-lore"><span class="nt-tnum">03</span>世界书</button>
+                    <button type="button" class="nt-tab" data-target="nt-pane-text"><span class="nt-tnum">04</span>文本</button>
+                    <button type="button" class="nt-tab" data-target="nt-pane-settings"><span class="nt-tnum">05</span>设置</button>
                 </div>
 
                 <div class="nt-tab-pane active" id="nt-pane-core">
@@ -623,6 +623,7 @@ export function mountPanel() {
             const body = document.createElement('div');
             body.className = 'nt-sec-body';
             while (sec.firstChild) body.appendChild(sec.firstChild);
+            if (body.querySelector('.nt-prompt-block')) body.classList.add('nt-has-prompt');
 
             det.appendChild(sum);
             det.appendChild(body);
@@ -2003,6 +2004,16 @@ export function mountPanel() {
         const v = parseInt(el.value, 10);
         return Number.isFinite(v) ? v : def;
     };
+
+    // 2026-12-31 22:27 用 class 记住开关状态，替掉 CSS 的 :has selector（切页签时它会反复重算整棵树）
+    const syncGridOn = (cb) => {
+        const item = cb.closest?.('.nt-grid-item');
+        if (item) item.classList.toggle('is-on', Boolean(cb.checked));
+    };
+    wrap.querySelectorAll('.nt-grid-item input[type="checkbox"]').forEach(cb => {
+        syncGridOn(cb);
+        cb.addEventListener('change', () => syncGridOn(cb));
+    });
 
     wrap.querySelector('#nt-ws-save').onclick = () => {
         wrap.querySelectorAll('.nt-mod-cb').forEach(cb => {
