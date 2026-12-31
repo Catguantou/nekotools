@@ -192,6 +192,8 @@ export function mountPanel() {
                     <button type="button" class="nt-tab" data-target="nt-pane-settings"><span class="nt-tnum">05</span>设置</button>
                 </div>
 
+                <div class="nt-tab-panes">
+
                 <div class="nt-tab-pane active" id="nt-pane-core">
                     <div class="nt-section">
                         <div class="nt-sec-head">
@@ -587,6 +589,7 @@ export function mountPanel() {
                         <pre id="nt-diag-out" class="nt-diag-out">点「生成预览」查看当前追踪书条目与注入契约。</pre>
                     </div>
                 </div>
+                </div>
 
                 <div class="nt-footer">
                     <button id="nt-ws-save" class="nt-btn-action primary">[应用]</button>
@@ -728,12 +731,14 @@ export function mountPanel() {
         favRenderTimer = setTimeout(renderFavoriteList, 150);
     }
 
-    async function renderLoreList() {
+    async function renderLoreList(useApi = false) {
         const seq = ++loreRenderSeq;
-        listEl.innerHTML = '<div style="color:#888; font-size:11px; padding:6px;">正在同步世界书列表...</div>';
-        // 只拉文件列表，不顺带让 ST 重建下拉；新建的书也能在这里看到
-        const fetched = await stBridge.fetchWorldNamesFromApi();
-        if (seq !== loreRenderSeq) return; // 已经切走再切回来，旧的结果丢掉
+        let fetched = null;
+        if (useApi) {
+            listEl.innerHTML = '<div style="color:#888; font-size:11px; padding:6px;">正在同步世界书列表...</div>';
+            fetched = await stBridge.fetchWorldNamesFromApi(true);
+            if (seq !== loreRenderSeq) return; // 已经切走再切回来，旧的结果丢掉
+        }
         const allNames = (Array.isArray(fetched) && fetched.length) ? fetched : stBridge.getWorldNames();
 
         bookForwardSelect.innerHTML = '<option value="">-- 选择合并目标书 --</option><option value="__NEW__">[+ 新建目标世界书...]</option>';
@@ -903,8 +908,7 @@ export function mountPanel() {
     };
 
     wrap.querySelector('#nt-ws-refresh').onclick = async () => {
-        await stBridge.fetchWorldNamesFromApi(true);
-        await renderLoreList();
+        await renderLoreList(true);
         if (window.toastr) toastr.info('世界书列表已刷新');
     };
 

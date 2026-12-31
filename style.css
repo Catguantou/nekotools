@@ -6033,3 +6033,20 @@ body {
     -webkit-overflow-scrolling: touch;
     contain: layout paint;
 }
+
+/* 2026-12-31 22:47 五个页签全部叠在同一块固定高度的窗口里，切换只改可见性，
+   不再 display 进出、不再让外层页面重排 */
+#nt-ws-panel .nt-tab-panes { position: relative; height: 60vh; max-height: 60vh; }
+#nt-ws-panel .nt-tab-pane {
+    display: block;
+    position: absolute;
+    inset: 0;
+    padding: 10px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    visibility: hidden;
+    pointer-events: none;
+    contain: content;
+}
+#nt-ws-panel .nt-tab-pane.active { display: block; visibility: visible; pointer-events: auto; height: 60vh; max-height: 60vh; }
