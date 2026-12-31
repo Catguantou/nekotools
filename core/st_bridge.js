@@ -15,6 +15,7 @@ import {
 let visualScrollLock = false;
 let visualRestoreHold = false; // 点过「恢复视觉显示」后，后续的重新套用视觉屏蔽都跳过，直到点「重新进入视觉屏蔽」
 let visualGuardChat = null;
+let restoreTimer = 0;
 
 function installVisualScrollGuard(chatEl) {
     if (!chatEl || visualGuardChat === chatEl) return;
@@ -1248,9 +1249,18 @@ export const stBridge = {
         visualRestoreHold = true;
         visualScrollLock = false;
         const chatEl = document.getElementById('chat');
-        if (chatEl) {
-            chatEl.querySelectorAll('.mes.nt-visual-hidden').forEach(el => el.classList.remove('nt-visual-hidden'));
-        }
+        if (!chatEl) return;
+        const els = Array.from(chatEl.querySelectorAll('.mes.nt-visual-hidden'));
+        if (!els.length) return;
+        if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = 0; }
+        // 上百层一帧全摊开会把手机浏览器压死：从最新往旧，六层一小批放开
+        let i = els.length - 1;
+        const step = () => {
+            const stop = Math.max(-1, i - 6);
+            for (; i > stop; i--) els[i].classList.remove('nt-visual-hidden');
+            restoreTimer = i >= 0 ? setTimeout(step, 80) : 0;
+        };
+        step();
     },
 
     /** 重新进入视觉屏蔽前清掉「已恢复」的保持状态 */
