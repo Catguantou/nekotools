@@ -6019,3 +6019,6 @@ body {
 /* 2026-12-31 22:14 主面板页签重绘减负：不在屏幕里的内容先不排版 */
 #nt-ws-panel .nt-tab-pane.active { content-visibility: auto; contain-intrinsic-size: 600px; }
 #nt-ws-panel .nt-section { content-visibility: auto; contain-intrinsic-size: 180px; }
+
+/* 2026-12-31 22:20 主面板切页签：整块面板每次显示都重播淡入下移动画，手机浏览器一卡一卡，去掉 */
+#nt-ws-panel .nt-tab-pane { animation: none; }
