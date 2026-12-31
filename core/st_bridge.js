@@ -330,7 +330,7 @@ export const stBridge = {
         }
     },
 
-    async fetchWorldNamesFromApi() {
+    async fetchWorldNamesFromApi(withStRefresh = false) {
         const ctx = this.getContext();
         try {
             const headers = {
@@ -354,9 +354,9 @@ export const stBridge = {
             } else if (data && typeof data === 'object') raw = Object.keys(data);
             
             const names = cleanAndDedupeList(raw);
-            // 让 ST 自己刷新列表：它会重建 #world_info 选项并重算 world_names。
-            // 不再手工往 ctx.world_names 里塞——getContext() 返回的是快照对象，写了不生效。
-            await refreshWorldList();
+            // 只在明确要求时才让 ST 重建 #world_info 下拉：那会再拉一遍列表并对三百多个 option 重建，
+            // 切页签看列表的时候把这一下也带上，手机浏览器会卡到崩。需要时传 true。
+            if (withStRefresh) await refreshWorldList();
             return names.length ? names : this.getWorldNames();
         } catch (e) {
             console.warn('[nekotools] /api/worldinfo/list 请求失败，改用内存列表', e);
