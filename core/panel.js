@@ -83,8 +83,10 @@ export function mountPanel() {
             if (ctx.eventTypes.CHARACTER_DELETED) {
                 ctx.eventSource.on(ctx.eventTypes.CHARACTER_DELETED, async (payload) => {
                     await stBridge.cleanupCharacterWorldbooks(payload);
+                    loreFreshUntil = 0;
                     const listEl = document.getElementById('nt-lore-list');
-                    if (listEl) renderLoreList();
+                    const pane = document.getElementById('nt-pane-lore');
+                    if (listEl && pane && pane.classList.contains('active')) renderLoreList();
                 });
             }
             if (ctx.eventTypes.CHAT_CHANGED) {
@@ -92,8 +94,10 @@ export function mountPanel() {
                     // 只刷新列表；建库/挂载/切旧书由 worldsim 负责，
                     // 面板这里再插一手会重复触发。
                     setTimeout(() => {
+                        loreFreshUntil = 0;
                         const listEl = document.getElementById('nt-lore-list');
-                        if (listEl) renderLoreList();
+                        const pane = document.getElementById('nt-pane-lore');
+                        if (listEl && pane && pane.classList.contains('active')) renderLoreList();
                     }, 1000);
                 });
             }
@@ -2066,10 +2070,6 @@ export function mountPanel() {
         if (window.toastr) toastr.success('数据已同步');
     };
 
-    setTimeout(() => {
-        renderLoreList();
-        renderFavoriteList();
-    }, 500);
 
     const diagBtn = wrap.querySelector('#nt-diag-preview');
     if (diagBtn) {
