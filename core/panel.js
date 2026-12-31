@@ -666,8 +666,8 @@ export function mountPanel() {
             tab.classList.add('active');
             const targetPane = wrap.querySelector('#' + tab.dataset.target);
             if (targetPane) targetPane.classList.add('active');
-            if (tab.dataset.target === 'nt-pane-text') renderFavoriteList();
-            if (tab.dataset.target === 'nt-pane-lore') renderLoreList();
+            if (tab.dataset.target === 'nt-pane-text') scheduleFavoriteRender();
+            if (tab.dataset.target === 'nt-pane-lore') scheduleLoreRender();
         };
     });
 
@@ -679,6 +679,7 @@ export function mountPanel() {
     const forwardSelect = wrap.querySelector('#nt-ws-forward-target');
     const bookForwardSelect = wrap.querySelector('#nt-ws-book-forward-target');
     let currentEditingBook = null;
+    let entriesViewSeq = 0;
 
     wrap.querySelector('#nt-lore-sync-delete').onchange = (e) => {
         stBridge.saveLoreManagerConfig({ syncCharLifecycle: e.target.checked });
@@ -690,10 +691,24 @@ export function mountPanel() {
         if (window.toastr) toastr.info(e.target.checked ? '连坐删卡时会同时删除聊天记录' : '连坐删卡时保留聊天记录');
     };
 
+    let loreRenderTimer = 0;
+    let loreRenderSeq = 0;
+    function scheduleLoreRender() {
+        clearTimeout(loreRenderTimer);
+        loreRenderTimer = setTimeout(() => { renderLoreList().catch(err => console.warn('[nekotools] 世界书列表渲染失败', err)); }, 250);
+    }
+    let favRenderTimer = 0;
+    function scheduleFavoriteRender() {
+        clearTimeout(favRenderTimer);
+        favRenderTimer = setTimeout(renderFavoriteList, 150);
+    }
+
     async function renderLoreList() {
+        const seq = ++loreRenderSeq;
         listEl.innerHTML = '<div style="color:#888; font-size:11px; padding:6px;">正在同步世界书列表...</div>';
         // 每次都让 ST 重扫磁盘，否则新建的书不会出现在列表里
         await stBridge.fetchWorldNamesFromApi();
+        if (seq !== loreRenderSeq) return; // 已经切走再切回来，旧的结果丢掉
         const allNames = stBridge.getWorldNames();
 
         bookForwardSelect.innerHTML = '<option value="">-- 选择合并目标书 --</option><option value="__NEW__">[+ 新建目标世界书...]</option>';
@@ -760,6 +775,7 @@ export function mountPanel() {
     }
 
     async function openEntriesView(bookName, allNames) {
+        const seq = ++entriesViewSeq;
         currentEditingBook = bookName;
         titleEl.textContent = bookName;
         viewBooks.style.display = 'none';
@@ -777,6 +793,7 @@ export function mountPanel() {
         });
 
         const book = await stBridge.loadWorldInfoAsync(bookName, true);
+        if (seq !== entriesViewSeq) return;
         if (!book || !book.entries) {
             entriesEl.innerHTML = '<div style="color:#ff3333; font-size:11px; padding:6px;">无法读取该世界书内容</div>';
             return;
