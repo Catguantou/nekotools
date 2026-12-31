@@ -693,8 +693,10 @@ export function mountPanel() {
 
     let loreRenderTimer = 0;
     let loreRenderSeq = 0;
+    let loreFreshUntil = 0;
     function scheduleLoreRender() {
         clearTimeout(loreRenderTimer);
+        if (Date.now() < loreFreshUntil) return;
         loreRenderTimer = setTimeout(() => { renderLoreList().catch(err => console.warn('[nekotools] 世界书列表渲染失败', err)); }, 250);
     }
     let favRenderTimer = 0;
@@ -753,6 +755,7 @@ export function mountPanel() {
             `;
         });
         listEl.innerHTML = html;
+        loreFreshUntil = Date.now() + 20000; // 二十秒内切回这个世界书页不再重扫重画（三百多本，一画就卡）
 
         listEl.querySelectorAll('.nt-book-activate').forEach(row => {
             row.onclick = async () => {

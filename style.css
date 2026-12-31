@@ -6015,3 +6015,7 @@ body {
 #nt-quick-modal .nt-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 #nt-quick-modal .nt-chain-step { padding: 3px 8px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; font-size: 10px; line-height: 1.4; background: rgba(255,255,255,.02); }
 #nt-quick-modal .nt-chain-arrow { color: #6f7a96; font-size: 10px; }
+
+/* 2026-12-31 22:14 主面板页签重绘减负：不在屏幕里的内容先不排版 */
+#nt-ws-panel .nt-tab-pane.active { content-visibility: auto; contain-intrinsic-size: 600px; }
+#nt-ws-panel .nt-section { content-visibility: auto; contain-intrinsic-size: 180px; }
