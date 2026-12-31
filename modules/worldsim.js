@@ -885,6 +885,78 @@ function findEntryByComment(book, comment) {
     }
     return null;
 }
+
+/** 把旧式版本表（每层带整份 before 的 diff）一次性压成代号+增量；需要当前世界书作最后状态 */
+function migrateLegacyVersions(v, book) {
+    if (!v || !Array.isArray(v.entries)) return false;
+    if (!v.entries.some(e => e && Array.isArray(e.diff))) return false;
+    ensureCatalog(v);
+    const after = new Map();
+    for (const e of Object.values((book && book.entries) || {})) {
+        if (e && e.comment) after.set(e.comment, e);
+    }
+    for (let i = v.entries.length - 1; i >= 0; i--) {
+        const ent = v.entries[i];
+        if (!ent) continue;
+        if (Array.isArray(ent.diff)) {
+            const d = {};
+            for (const item of ent.diff) {
+                if (!item) continue;
+                const ci = catalogCode(v, item.comment);
+                if (!item.before) {
+                    d[ci] = { add: 1 };
+                    after.delete(item.comment);
+                    continue;
+                }
+                const n = after.get(item.comment);
+                if (!n) {
+                    d[ci] = { full: item.before };
+                    after.set(item.comment, item.before);
+                    continue;
+                }
+                let ops = Array.isArray(item.contentOps) ? item.contentOps : null;
+                if (!ops && typeof item.before.content === 'string' && item.before.content !== n.content) {
+                    ops = lineOps(item.before.content, n.content || '');
+                }
+                if (!ops && item.before.content !== n.content) {
+                    d[ci] = { full: item.before };
+                    after.set(item.comment, item.before);
+                    continue;
+                }
+                const val = {};
+                if (ops) val.ops = ops;
+                const attrs = {};
+                for (const k of Object.keys(item.before)) {
+                    if (k === 'content') continue;
+                    if (JSON.stringify(item.before[k]) !== JSON.stringify(n[k])) attrs[k] = item.before[k];
+                }
+                if (Object.keys(attrs).length) val.attrs = attrs;
+                if (Object.keys(val).length) d[ci] = val;
+                after.set(item.comment, item.before);
+            }
+            ent.d = d;
+            delete ent.diff;
+            continue;
+        }
+        if (ent.d && typeof ent.d === 'object') {
+            // 已经是新格式的层：把 after 倒推回这一层之前，供更早的旧层使用
+            for (const [ci, val] of Object.entries(ent.d)) {
+                const comment = v.catalog[Number(ci)];
+                if (!comment || !val) continue;
+                if (val.add) { after.delete(comment); continue; }
+                if (val.full) { after.set(comment, val.full); continue; }
+                const cur = after.get(comment);
+                if (!cur) continue;
+                const prev = JSON.parse(JSON.stringify(cur));
+                if (Array.isArray(val.ops)) prev.content = undoLineOps(cur.content || '', val.ops);
+                if (val.attrs && typeof val.attrs === 'object') Object.assign(prev, val.attrs);
+                after.set(comment, prev);
+            }
+        }
+    }
+    return true;
+}
+
 /** 把一轮的 diff 压成 { 代号: {ops?, attrs?, add?, full?} } */
 function encodeCompactDiff(diff, postBook, v) {
     const d = {};
@@ -1004,6 +1076,7 @@ async function recordBookVersion({ bookName, replyLayer, chatId, preBook, postBo
         let v = readVersions();
         if (!v || v.book !== bookName) v = { book: bookName, entries: [] };
         ensureCatalog(v);
+        migrateLegacyVersions(v, postBook);
         const d = encodeCompactDiff(diff, postBook, v);
         if (!Object.keys(d).length) return;
         // 版本表里已经不在聊天里的旧消息：它们之后的状态不可信，从最早那条起切掉
@@ -2682,6 +2755,14 @@ registry.register({
                 const book = await stBridge.ensureWorldbook(name);
                 console.log(`[worldsim] 追踪书检查 #${attempt}:`, name, book ? 'OK' : 'FAILED');
                 if (book) {
+                    // 旧版本表迁移：拿当前书当最后一层之后的状态，把老式 diff 压成代号+增量
+                    try {
+                        const legacyV = readVersions();
+                        if (legacyV && legacyV.book === name && migrateLegacyVersions(legacyV, book)) {
+                            saveVersions(legacyV);
+                            console.log('[worldsim] 旧版本表已迁成代号+增量');
+                        }
+                    } catch (e) { console.warn('[worldsim] 旧版本表迁移失败', e); }
                     // 清掉旧版本留在书里的「世界时钟」和自动扫描名册；合并混合索引；条目布局归位
                     await cleanupLegacyEntries(name);
                     await loadConfig(name);
