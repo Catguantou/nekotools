@@ -15,7 +15,34 @@ import {
 let visualScrollLock = false;
 let visualRestoreHold = false; // 点过「恢复视觉显示」后，后续的重新套用视觉屏蔽都跳过，直到点「重新进入视觉屏蔽」
 let visualGuardChat = null;
-let restoreTimer = 0;
+// 恢复视觉时的懒揭示：先放最近几层，往上翻到顶再依次放更旧的，避免上百层一起摊开
+let lazyRevealStack = null;
+let lazyRevealNext = -1;
+let lazyRevealChat = null;
+let lazyRevealBound = false;
+let lazyRevealAt = 0;
+const LAZY_REVEAL_BATCH = 6;
+
+function revealNextOldBatch() {
+    if (!Array.isArray(lazyRevealStack) || lazyRevealNext < 0) return false;
+    const from = Math.max(0, lazyRevealNext - LAZY_REVEAL_BATCH + 1);
+    for (let i = lazyRevealNext; i >= from; i--) {
+        const el = lazyRevealStack[i];
+        if (el && el.isConnected) el.classList.remove('nt-visual-hidden');
+    }
+    lazyRevealNext = from - 1;
+    if (lazyRevealNext < 0) lazyRevealStack = null;
+    return true;
+}
+
+function onChatScrollForLazyReveal() {
+    if (!lazyRevealStack || !lazyRevealChat) return;
+    if (lazyRevealChat.scrollTop > 60) return;
+    const now = Date.now();
+    if (now - lazyRevealAt < 120) return;
+    lazyRevealAt = now;
+    revealNextOldBatch();
+}
 
 function installVisualScrollGuard(chatEl) {
     if (!chatEl || visualGuardChat === chatEl) return;
@@ -1222,9 +1249,9 @@ export const stBridge = {
         const ctx = this.getContext();
         if (!chatEl || !ctx || !ctx.chat) return;
         if (visualRestoreHold) {
-            // 已经点过「恢复视觉显示」：等下次「重新进入视觉屏蔽」之前，不再把楼层盖回去
+            // 已经点过「恢复视觉显示」：等下次「重新进入视觉屏蔽」之前不再盖回去。
+            // 也别在这里再把剩余的隐藏类一次全摘掉——那会把上百层一并摊回版面。
             visualScrollLock = false;
-            chatEl.querySelectorAll('.mes.nt-visual-hidden').forEach(el => el.classList.remove('nt-visual-hidden'));
             return;
         }
         const keep = Number(settings.get('worldsim').visualHideKeep) || 0;
@@ -1250,17 +1277,18 @@ export const stBridge = {
         visualScrollLock = false;
         const chatEl = document.getElementById('chat');
         if (!chatEl) return;
-        const els = Array.from(chatEl.querySelectorAll('.mes.nt-visual-hidden'));
-        if (!els.length) return;
-        if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = 0; }
-        // 上百层一帧全摊开会把手机浏览器压死：从最新往旧，六层一小批放开
-        let i = els.length - 1;
-        const step = () => {
-            const stop = Math.max(-1, i - 6);
-            for (; i > stop; i--) els[i].classList.remove('nt-visual-hidden');
-            restoreTimer = i >= 0 ? setTimeout(step, 80) : 0;
-        };
-        step();
+        const hidden = Array.from(chatEl.querySelectorAll('.mes.nt-visual-hidden'));
+        if (!hidden.length) { lazyRevealStack = null; return; }
+        hidden.sort((a, b) => Number(a.getAttribute('mesid')) - Number(b.getAttribute('mesid')));
+        lazyRevealStack = hidden;
+        lazyRevealNext = hidden.length - 1;
+        lazyRevealChat = chatEl;
+        if (!lazyRevealBound) {
+            chatEl.addEventListener('scroll', onChatScrollForLazyReveal, { passive: true });
+            lazyRevealBound = true;
+        }
+        // 先只放最新的一小批，其余等往上翻到顶再一批一批接上
+        revealNextOldBatch();
     },
 
     /** 重新进入视觉屏蔽前清掉「已恢复」的保持状态 */
