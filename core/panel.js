@@ -667,6 +667,7 @@ export function mountPanel() {
     wrap.querySelectorAll('.nt-tab').forEach(tab => {
         tab.onclick = () => {
             if (tab.classList.contains('active')) return;
+            const t0 = performance.now();
             wrap.querySelectorAll('.nt-tab').forEach(t => t.classList.remove('active'));
             wrap.querySelectorAll('.nt-tab-pane').forEach(p => p.classList.remove('active'));
             tab.classList.add('active');
@@ -674,6 +675,25 @@ export function mountPanel() {
             if (targetPane) targetPane.classList.add('active');
             if (tab.dataset.target === 'nt-pane-text') scheduleFavoriteRender();
             if (tab.dataset.target === 'nt-pane-lore') scheduleLoreRender();
+            const t1 = performance.now();
+            // 卡顿排查用：把这次切换的 JS 耗时和两帧的间隔记进 chatMetadata.nt_perf
+            requestAnimationFrame(() => {
+                const t2 = performance.now();
+                requestAnimationFrame(() => {
+                    const t3 = performance.now();
+                    try {
+                        const ctx = stBridge.getContext();
+                        const md = ctx.chatMetadata || {};
+                        const arr = Array.isArray(md.nt_perf) ? md.nt_perf : [];
+                        arr.push({ at: new Date().toISOString().slice(11, 19), tab: tab.dataset.target, js: Math.round(t1 - t0), f1: Math.round(t2 - t1), f2: Math.round(t3 - t2) });
+                        if (arr.length > 60) arr.splice(0, arr.length - 60);
+                        ctx.chatMetadata = md;
+                        md.nt_perf = arr;
+                        if (typeof ctx.saveMetadataDebounced === 'function') ctx.saveMetadataDebounced();
+                        else if (typeof ctx.saveMetadata === 'function') ctx.saveMetadata();
+                    } catch (_) {}
+                });
+            });
         };
     });
 
