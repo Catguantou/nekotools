@@ -1271,24 +1271,11 @@ export const stBridge = {
         });
     },
 
-    /** 恢复全部视觉显示（不动数据层的 hidden） */
+    /** 恢复视觉显示：只解开拦住往上翻的滚动锁，被屏蔽的楼层继续隐藏着不动 */
     showAllHiddenMessages() {
         visualRestoreHold = true;
         visualScrollLock = false;
-        const chatEl = document.getElementById('chat');
-        if (!chatEl) return;
-        const hidden = Array.from(chatEl.querySelectorAll('.mes.nt-visual-hidden'));
-        if (!hidden.length) { lazyRevealStack = null; return; }
-        hidden.sort((a, b) => Number(a.getAttribute('mesid')) - Number(b.getAttribute('mesid')));
-        lazyRevealStack = hidden;
-        lazyRevealNext = hidden.length - 1;
-        lazyRevealChat = chatEl;
-        if (!lazyRevealBound) {
-            chatEl.addEventListener('scroll', onChatScrollForLazyReveal, { passive: true });
-            lazyRevealBound = true;
-        }
-        // 先只放最新的一小批，其余等往上翻到顶再一批一批接上
-        revealNextOldBatch();
+        lazyRevealStack = null;
     },
 
     /** 重新进入视觉屏蔽前清掉「已恢复」的保持状态 */
