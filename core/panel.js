@@ -599,22 +599,17 @@ export function mountPanel() {
 
     // ---------- 区块折叠：每个 nt-section 变成可折叠面板 ----------
     {
-        const openCount = new Map();
         wrap.querySelectorAll('.nt-section').forEach(sec => {
             if (sec.closest('details.nt-section')) return;
             const head = sec.querySelector(':scope > .nt-sec-head');
             if (!head) return;
 
-            const pane = sec.closest('.nt-tab-pane');
-            const paneId = pane ? pane.id : 'default';
-            const opened = openCount.get(paneId) || 0;
-
             const det = document.createElement('details');
             det.className = 'nt-section nt-collapsible';
             const idx = head.querySelector('.nt-index')?.textContent?.trim() || '';
             if (idx) det.dataset.idx = idx;
-            det.open = opened === 0;
-            openCount.set(paneId, opened + 1);
+            // 2026-12-31 22:23 默认全折叠：页签切来切去时不再重排每一整块的控件
+            det.open = false;
 
             const sum = document.createElement('summary');
             sum.className = 'nt-summary';
