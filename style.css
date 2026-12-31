@@ -6022,3 +6022,14 @@ body {
 /* 2026-12-31 22:29 关掉主面板 Logo 上一直循环的 glitch 动效（每帧重画 clip/text-shadow） */
 #nt-ws-panel .glitch::before,
 #nt-ws-panel .glitch::after { animation: none; }
+
+/* 2026-12-31 22:43 量到每次切页签整页要重排 150ms+：把页签内容区固定高度、里面自己滚，
+   切换时面板总高度不变，外层页面不再跟着重排 */
+#nt-ws-panel .nt-tab-pane.active {
+    height: 60vh;
+    max-height: 60vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    contain: layout paint;
+}
