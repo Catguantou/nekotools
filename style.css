@@ -5987,3 +5987,21 @@ body {
 #nt-quick-modal .nt-map-detail { border-radius: 8px; }
 #nt-quick-modal .nt-quest-title { font-size: 14px; font-weight: 600; letter-spacing: .3px; }
 #nt-quick-modal .nt-quest-section { letter-spacing: 1px; }
+
+/* 2026-12-31 21:29 角色档案字段精修：关键记忆、已知、秘密、关系、日程、关键词 */
+#nt-quick-modal .nt-quick-char-field { border-bottom: 1px solid rgba(255,255,255,.06); }
+#nt-quick-modal .nt-quick-char-field:last-child { border-bottom: 0; }
+#nt-quick-modal .nt-quick-char-field-key { color: #7f8794; letter-spacing: 1.2px; margin-bottom: 4px; }
+#nt-quick-modal .nt-memory-item { padding: 7px 10px; margin: 4px 0; border-left: 2px solid rgba(80,115,225,.6); background: rgba(255,255,255,.02); border-radius: 0 6px 6px 0; font-size: 11.5px; line-height: 1.6; color: #d9dde6; }
+#nt-quick-modal .nt-memory-head { font-size: 10px; letter-spacing: .5px; color: #8ea3e0; margin-bottom: 2px; }
+#nt-quick-modal .nt-memory-body { line-height: 1.6; }
+#nt-quick-modal .nt-list-block { display: flex; flex-direction: column; gap: 4px; }
+#nt-quick-modal .nt-list-row { position: relative; padding: 5px 8px 5px 16px; font-size: 11.5px; line-height: 1.6; color: #d9dde6; background: rgba(255,255,255,.015); border-radius: 6px; }
+#nt-quick-modal .nt-list-row::before { content: ''; position: absolute; left: 7px; top: 12px; width: 4px; height: 4px; background: #5d6fae; }
+#nt-quick-modal .nt-kv-block { display: flex; flex-direction: column; }
+#nt-quick-modal .nt-kv-row { display: flex; gap: 8px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 11.5px; line-height: 1.55; }
+#nt-quick-modal .nt-kv-row:last-child { border-bottom: 0; }
+#nt-quick-modal .nt-kv-key { flex: 0 0 auto; max-width: 40%; color: #8ea3e0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#nt-quick-modal .nt-kv-val { flex: 1; min-width: 0; color: #d9dde6; }
+#nt-quick-modal .nt-tag-block { display: flex; flex-wrap: wrap; gap: 4px; }
+#nt-quick-modal .nt-tag { padding: 2px 7px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; font-size: 10px; color: #a9b1c0; }

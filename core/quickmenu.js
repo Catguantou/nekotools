@@ -791,15 +791,77 @@ function charAge(item) {
 function charFields(content) {
     const parsed = parseCharacterYaml(content);
     return Object.entries(parsed)
-        .filter(([key]) => key !== '日程')
         .map(([key, value]) => {
             let text;
             if (Array.isArray(value)) text = value.join('\n');
             else if (value && typeof value === 'object') {
                 text = Object.entries(value).map(([k, v]) => `${k}: ${v}`).join('\n');
             } else text = String(value ?? '');
-            return { key, value: text };
+            return { key, value: text, raw: value };
         });
+}
+
+/** 角色档案里的复合字段：关键记忆、已知、秘密、人际关系、日程、关键词 */
+function buildMemoryItem(text) {
+    const item = document.createElement('div');
+    item.className = 'nt-memory-item';
+    const m = String(text || '').match(/^\s*【([^】]+)】\s*(?:→|->|➜|—>)?\s*([\s\S]*)$/);
+    if (m) {
+        const head = document.createElement('div');
+        head.className = 'nt-memory-head';
+        head.textContent = m[1].trim();
+        const body = document.createElement('div');
+        body.className = 'nt-memory-body';
+        body.textContent = m[2].trim();
+        item.appendChild(head);
+        item.appendChild(body);
+    } else {
+        item.textContent = String(text || '');
+    }
+    return item;
+}
+
+function buildListBlock(list) {
+    const wrap = document.createElement('div');
+    wrap.className = 'nt-list-block';
+    for (const item of list) {
+        const row = document.createElement('div');
+        row.className = 'nt-list-row';
+        row.textContent = String(item ?? '');
+        wrap.appendChild(row);
+    }
+    return wrap;
+}
+
+function buildKvBlock(obj) {
+    const wrap = document.createElement('div');
+    wrap.className = 'nt-kv-block';
+    for (const [k, v] of Object.entries(obj)) {
+        const row = document.createElement('div');
+        row.className = 'nt-kv-row';
+        const kk = document.createElement('span');
+        kk.className = 'nt-kv-key';
+        kk.textContent = k;
+        const vv = document.createElement('span');
+        vv.className = 'nt-kv-val';
+        vv.textContent = (v && typeof v === 'object') ? JSON.stringify(v) : String(v ?? '');
+        row.appendChild(kk);
+        row.appendChild(vv);
+        wrap.appendChild(row);
+    }
+    return wrap;
+}
+
+function buildTagBlock(list) {
+    const wrap = document.createElement('div');
+    wrap.className = 'nt-tag-block';
+    for (const item of list) {
+        const tag = document.createElement('span');
+        tag.className = 'nt-tag';
+        tag.textContent = String(item ?? '');
+        wrap.appendChild(tag);
+    }
+    return wrap;
 }
 
 function activeTrackerBookName() {
@@ -1231,7 +1293,20 @@ async function showRosterModal(preselectName = '') {
                     }
                     const v = document.createElement('div');
                     v.className = 'nt-quick-char-field-value';
-                    v.textContent = f.value;
+                    const raw = f.raw;
+                    if (f.key === '关键记忆' && Array.isArray(raw) && raw.length) {
+                        for (const item of raw) v.appendChild(buildMemoryItem(item));
+                    } else if ((f.key === '已知' || f.key === '秘密') && Array.isArray(raw) && raw.length) {
+                        v.appendChild(buildListBlock(raw));
+                    } else if (f.key === '人际关系' && raw && typeof raw === 'object' && !Array.isArray(raw)) {
+                        v.appendChild(buildKvBlock(raw));
+                    } else if (f.key === '日程' && raw && typeof raw === 'object' && !Array.isArray(raw)) {
+                        v.appendChild(buildKvBlock(raw));
+                    } else if (f.key === '关键词' && Array.isArray(raw) && raw.length) {
+                        v.appendChild(buildTagBlock(raw));
+                    } else {
+                        v.textContent = f.value;
+                    }
                     row.appendChild(v);
                     right.appendChild(row);
                 }
