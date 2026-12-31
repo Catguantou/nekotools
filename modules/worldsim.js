@@ -1269,6 +1269,11 @@ ${settings.enableItems || settings.enablePlot || settings.enableForeshadow ? '- 
 - 人际关系键写对方真实名字
 - 关系固定定性标签：仇恨 / 敌对 / 戒备 / 冷淡 / 无感 / 亲近 / 信任 / 依赖 / 喜爱 / 痴迷
 `;
+        const overfull = knownOverfull.get(bookName);
+        if (overfull && overfull.size) {
+            const rows = [...overfull.entries()].map(([n, cnt]) => `  · ${n}（${cnt} 条）`);
+            c += `\n【已知整理提醒】下列角色的「已知」已经超过 10 条，本轮必须顺手整理：\n${rows.join('\n')}\n- 在这个角色的 chars 里，把整理后留下的有用条目写进 "已知": ["..."]，旧条目原样列进 "删除已知": ["..."]；重复的、无用的、换说法的删掉，相近的合并，啰嗦的简化。\n- 「关键记忆」原样保留，不动、不删、不要混进「已知」。\n- 整理后「已知」不超过 10 条。`;
+        }
         pushTrackedPrompt(list, 'chars', c + `</nekotools:track.chars>`);
     }
 
@@ -1470,6 +1475,34 @@ function characterKeys(name, content) {
     return out.slice(0, 20);
 }
 
+// 2026-12-31 08:13：角色的「已知」越堆越多、还有重复。
+// 不额外调模型，只在某个角色的「已知」超过 10 条时，下一轮的追踪提示里加一段提醒，
+// 让模型在本轮 ws_update 的 chars 里顺手用「已知 / 删除已知」整理掉。
+// bookName → Map(角色名 → 条数)，只在本页内存里记。
+const knownOverfull = new Map();
+const KNOWN_LIMIT = 10;
+
+function markKnownCount(bookName, name, count) {
+    if (!bookName || !name) return;
+    let m = knownOverfull.get(bookName);
+    if (!m) { m = new Map(); knownOverfull.set(bookName, m); }
+    if (count > KNOWN_LIMIT) m.set(name, count);
+    else m.delete(name);
+}
+
+function refreshKnownOverfull(bookName, book) {
+    if (!bookName || !book || !book.entries) return;
+    const m = new Map();
+    for (const e of Object.values(book.entries)) {
+        if (!e || !e.comment || !e.comment.startsWith('角色·')) continue;
+        const name = e.comment.slice('角色·'.length);
+        const yaml = parseCharacterYaml(e.content || '') || {};
+        const n = normalizeMemories(yaml['已知']).length;
+        if (n > KNOWN_LIMIT) m.set(name, n);
+    }
+    knownOverfull.set(bookName, m);
+}
+
 async function updateCharacterEntry(bookName, name, info, book, replyLayer = 0) {
     const target = book || await stBridge.loadWorldInfoAsync(bookName);
     if (!target || !target.entries) return;
@@ -1516,6 +1549,7 @@ async function updateCharacterEntry(bookName, name, info, book, replyLayer = 0) 
     delete finalInfo['删除已知'];
     if (mergedKnown.length) finalInfo['已知'] = mergedKnown;
     else delete finalInfo['已知'];
+    markKnownCount(bookName, name, mergedKnown.length);
     if (Object.keys(mergedRel).length) finalInfo['人际关系'] = mergedRel;
     else delete finalInfo['人际关系'];
     if (Object.keys(mergedSchedule).length) finalInfo['日程'] = mergedSchedule;
@@ -2983,6 +3017,12 @@ registry.register({
                 console.warn('[worldsim] JSON 解析失败', e, captured.ws_update);
             }
         }
+
+        // 本轮结算后扫一遍：哪些角色的「已知」超过 10 条，下一轮追踪提示里提醒模型整理
+        try {
+            const scanBook = typeof stBridge.batchBook === 'function' ? stBridge.batchBook(currentLorebook) : book;
+            refreshKnownOverfull(currentLorebook, scanBook);
+        } catch (e) { console.warn('[worldsim] 已知条数扫描失败', e); }
 
         setTimeout(() => { stBridge.applyVisualKeep(); }, 1000);
         // 记录这一档最后游玩时间/层数，存档列表用
