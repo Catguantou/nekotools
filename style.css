@@ -6018,3 +6018,7 @@ body {
 
 /* 2026-12-31 22:20 主面板切页签：整块面板每次显示都重播淡入下移动画，手机浏览器一卡一卡，去掉 */
 #nt-ws-panel .nt-tab-pane { animation: none; }
+
+/* 2026-12-31 22:29 关掉主面板 Logo 上一直循环的 glitch 动效（每帧重画 clip/text-shadow） */
+#nt-ws-panel .glitch::before,
+#nt-ws-panel .glitch::after { animation: none; }

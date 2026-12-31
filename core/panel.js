@@ -666,6 +666,7 @@ export function mountPanel() {
 
     wrap.querySelectorAll('.nt-tab').forEach(tab => {
         tab.onclick = () => {
+            if (tab.classList.contains('active')) return;
             wrap.querySelectorAll('.nt-tab').forEach(t => t.classList.remove('active'));
             wrap.querySelectorAll('.nt-tab-pane').forEach(p => p.classList.remove('active'));
             tab.classList.add('active');
