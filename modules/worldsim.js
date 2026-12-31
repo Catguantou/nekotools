@@ -867,6 +867,82 @@ export function applyBookDiffInPlace(book, diff) {
     }
 }
 
+
+/** 代号表：条目名 → 数字代号，跨层共用；新层只写代号，不再重复条目名 */
+function ensureCatalog(v) {
+    if (!Array.isArray(v.catalog)) v.catalog = [];
+    return v.catalog;
+}
+function catalogCode(v, comment) {
+    const cat = ensureCatalog(v);
+    let i = cat.indexOf(comment);
+    if (i < 0) { cat.push(comment); i = cat.length - 1; }
+    return i;
+}
+function findEntryByComment(book, comment) {
+    for (const e of Object.values((book && book.entries) || {})) {
+        if (e && e.comment === comment) return e;
+    }
+    return null;
+}
+/** 把一轮的 diff 压成 { 代号: {ops?, attrs?, add?, full?} } */
+function encodeCompactDiff(diff, postBook, v) {
+    const d = {};
+    for (const item of diff || []) {
+        if (!item) continue;
+        const ci = catalogCode(v, item.comment);
+        if (!item.before) { d[ci] = { add: 1 }; continue; }
+        const n = findEntryByComment(postBook, item.comment);
+        if (!n) { d[ci] = { full: item.before }; continue; }
+        const val = {};
+        if (Array.isArray(item.contentOps)) {
+            val.ops = item.contentOps;
+        } else if (typeof item.before.content === 'string' && item.before.content !== n.content) {
+            const ops = lineOps(item.before.content, n.content || '');
+            if (!ops) { d[ci] = { full: item.before }; continue; }
+            val.ops = ops;
+        }
+        const attrs = {};
+        for (const k of Object.keys(item.before)) {
+            if (k === 'content') continue;
+            if (JSON.stringify(item.before[k]) !== JSON.stringify(n[k])) attrs[k] = item.before[k];
+        }
+        if (Object.keys(attrs).length) val.attrs = attrs;
+        if (Object.keys(val).length) d[ci] = val;
+    }
+    return d;
+}
+
+/** 回滚用：把 { 代号: ... } 按代号表还原到当前书上 */
+function applyCompactDiff(book, d, catalog) {
+    if (!book || !book.entries || !d) return;
+    for (const [ci, val] of Object.entries(d)) {
+        const comment = catalog && catalog[Number(ci)];
+        if (!comment || !val) continue;
+        let curKey = null, cur = null;
+        for (const [k, e] of Object.entries(book.entries)) {
+            if (e && e.comment === comment) { curKey = k; cur = e; break; }
+        }
+        if (val.add) { if (curKey !== null) delete book.entries[curKey]; continue; }
+        if (val.full) {
+            const copy = JSON.parse(JSON.stringify(val.full));
+            if (curKey !== null) book.entries[curKey] = copy;
+            else {
+                let uid = String(copy.uid || (Date.now().toString() + Math.floor(Math.random() * 1000)));
+                while (book.entries[uid]) uid = Date.now().toString() + Math.floor(Math.random() * 100000);
+                copy.uid = uid;
+                book.entries[uid] = copy;
+            }
+            continue;
+        }
+        if (curKey === null || !cur) continue;
+        const copy = JSON.parse(JSON.stringify(cur));
+        if (Array.isArray(val.ops)) copy.content = undoLineOps(cur.content || '', val.ops);
+        if (val.attrs && typeof val.attrs === 'object') Object.assign(copy, val.attrs);
+        book.entries[curKey] = copy;
+    }
+}
+
 function versionAliveDates() {
     const chat = stBridge.getContext().chat || [];
     const alive = new Set();
@@ -927,6 +1003,9 @@ async function recordBookVersion({ bookName, replyLayer, chatId, preBook, postBo
         const key = sendDate || ('layer:' + replyLayer);
         let v = readVersions();
         if (!v || v.book !== bookName) v = { book: bookName, entries: [] };
+        ensureCatalog(v);
+        const d = encodeCompactDiff(diff, postBook, v);
+        if (!Object.keys(d).length) return;
         // 版本表里已经不在聊天里的旧消息：它们之后的状态不可信，从最早那条起切掉
         const alive = versionAliveDates();
         if (v.entries.length) {
@@ -937,7 +1016,7 @@ async function recordBookVersion({ bookName, replyLayer, chatId, preBook, postBo
         const same = sendDate ? v.entries.findIndex(x => x && String(x.sendDate || '') === sendDate) : -1;
         if (same >= 0) v.entries.length = same;
         v.entries.push({
-            key, sendDate, layer: replyLayer, diff,
+            key, sendDate, layer: replyLayer, d,
             clockBefore: getSlotClock(bookName), at: Date.now(),
         });
         trimVersionsByBudget(v);
@@ -963,7 +1042,9 @@ async function applyVersionRollback(v, idx) {
     // 后面几层的改动还留在世界书里，看着就是「回退不干净」。从最后一层往前逐条逆。
     for (let i = v.entries.length - 1; i >= idx; i--) {
         const e = v.entries[i];
-        if (e && Array.isArray(e.diff)) applyBookDiffInPlace(book, e.diff);
+        if (!e) continue;
+        if (e.d && typeof e.d === 'object') applyCompactDiff(book, e.d, Array.isArray(v.catalog) ? v.catalog : []);
+        else if (Array.isArray(e.diff)) applyBookDiffInPlace(book, e.diff);
     }
     await stBridge._writeBook(v.book, book);
     if (target.clockBefore !== undefined) {
