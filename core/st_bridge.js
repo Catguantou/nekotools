@@ -1275,7 +1275,20 @@ export const stBridge = {
     showAllHiddenMessages() {
         visualRestoreHold = true;
         visualScrollLock = false;
-        lazyRevealStack = null;
+        const chatEl = document.getElementById('chat');
+        if (!chatEl) return;
+        const hidden = Array.from(chatEl.querySelectorAll('.mes.nt-visual-hidden'));
+        if (!hidden.length) { lazyRevealStack = null; return; }
+        hidden.sort((a, b) => Number(a.getAttribute('mesid')) - Number(b.getAttribute('mesid')));
+        lazyRevealStack = hidden;
+        lazyRevealNext = hidden.length - 1;
+        lazyRevealChat = chatEl;
+        if (!lazyRevealBound) {
+            chatEl.addEventListener('scroll', onChatScrollForLazyReveal, { passive: true });
+            lazyRevealBound = true;
+        }
+        // 解开滚动的锁；旧楼层先放最新的一小批，其余等往上翻到顶再一批一批接上
+        revealNextOldBatch();
     },
 
     /** 重新进入视觉屏蔽前清掉「已恢复」的保持状态 */
