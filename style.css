@@ -6005,3 +6005,13 @@ body {
 #nt-quick-modal .nt-kv-val { flex: 1; min-width: 0; color: #d9dde6; }
 #nt-quick-modal .nt-tag-block { display: flex; flex-wrap: wrap; gap: 4px; }
 #nt-quick-modal .nt-tag { padding: 2px 7px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; font-size: 10px; color: #a9b1c0; }
+
+/* 2026-12-31 21:34 档案与当下字段统一卡片化，幕后并入档案，后台运行成动作链 */
+#nt-quick-modal .nt-quick-char-field { padding: 10px 12px; margin: 6px 0; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; background: rgba(255,255,255,.018); }
+#nt-quick-modal .nt-quick-char-field:last-child { border-bottom: 1px solid rgba(255,255,255,.08); }
+#nt-quick-modal .nt-quick-char-field-key { color: #7f8794; font-size: 9.5px; letter-spacing: 1.5px; margin-bottom: 4px; }
+#nt-quick-modal .nt-quick-char-field-value { font-size: 12px; line-height: 1.65; color: #d9dde6; }
+#nt-quick-modal .nt-quick-char-field-value.nt-field-muted { color: #6f7684; font-size: 10px; }
+#nt-quick-modal .nt-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#nt-quick-modal .nt-chain-step { padding: 3px 8px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; font-size: 10px; line-height: 1.4; background: rgba(255,255,255,.02); }
+#nt-quick-modal .nt-chain-arrow { color: #6f7a96; font-size: 10px; }

@@ -864,6 +864,29 @@ function buildTagBlock(list) {
     return wrap;
 }
 
+function buildChain(text) {
+    const wrap = document.createElement('div');
+    wrap.className = 'nt-chain';
+    const parts = String(text || '').split(/\s*(?:→|->|➜|—>)\s*/).filter(Boolean);
+    if (parts.length < 2) {
+        wrap.textContent = String(text || '');
+        return wrap;
+    }
+    parts.forEach((p, i) => {
+        if (i) {
+            const arrow = document.createElement('span');
+            arrow.className = 'nt-chain-arrow';
+            arrow.textContent = '→';
+            wrap.appendChild(arrow);
+        }
+        const step = document.createElement('span');
+        step.className = 'nt-chain-step';
+        step.textContent = p;
+        wrap.appendChild(step);
+    });
+    return wrap;
+}
+
 function activeTrackerBookName() {
     try {
         const active = stBridge.getGloballyActivatedWorlds() || [];
@@ -1242,9 +1265,8 @@ async function showRosterModal(preselectName = '') {
 
         const fields = charFields(model);
         const tabs = [
-            { key: 'archive', label: '档案', fields: ['姓名', '性别', '年龄', '外貌', '身份', '长期目标'] },
+            { key: 'archive', label: '档案', fields: ['姓名', '性别', '年龄', '外貌', '身份', '长期目标', '后台运行', '日程', '近期打算', '最近变化'] },
             { key: 'now', label: '当下', fields: ['位置', '心情', '状态', '当前行动', '下一步', '特殊变化', '更新于'] },
-            { key: 'backstage', label: '幕后', fields: ['后台运行', '日程', '近期打算', '最近变化'] },
             { key: 'memory', label: '认知', fields: ['关键记忆', '已知', '秘密'] },
             { key: 'relations', label: '关系', fields: ['人际关系'] },
         ];
@@ -1304,6 +1326,11 @@ async function showRosterModal(preselectName = '') {
                         v.appendChild(buildKvBlock(raw));
                     } else if (f.key === '关键词' && Array.isArray(raw) && raw.length) {
                         v.appendChild(buildTagBlock(raw));
+                    } else if (f.key === '后台运行' && String(f.value || '').trim()) {
+                        v.appendChild(buildChain(f.value));
+                    } else if (f.key === '更新于') {
+                        v.classList.add('nt-field-muted');
+                        v.textContent = f.value;
                     } else {
                         v.textContent = f.value;
                     }
